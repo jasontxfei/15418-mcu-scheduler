@@ -373,6 +373,32 @@ static void execute_job(uint32_t id, uint32_t core)
     }
 }
 
+void rt_load_aot_plan(const uint8_t *m4_jobs, uint32_t m4_count,
+                      const uint8_t *m0_jobs, uint32_t m0_count)
+{
+    if (m4_count > RT_MAX_JOBS)
+    {
+        m4_count = RT_MAX_JOBS;
+    }
+    if (m0_count > RT_MAX_JOBS)
+    {
+        m0_count = RT_MAX_JOBS;
+    }
+    for (uint32_t i = 0U; i < m4_count; ++i)
+    {
+        rt_shared.queue_items[0][i] = m4_jobs[i];
+    }
+    for (uint32_t i = 0U; i < m0_count; ++i)
+    {
+        rt_shared.queue_items[1][i] = m0_jobs[i];
+    }
+    rt_shared.q_head[0] = 0U;
+    rt_shared.q_head[1] = 0U;
+    rt_shared.q_tail[0] = m4_count;
+    rt_shared.q_tail[1] = m0_count;
+    rt_shared.m0_skipped = (m0_count == 0U) ? 1U : 0U;
+}
+
 void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
                           uint32_t thresh_k4, uint32_t thresh_k0,
                           uint32_t trace)
@@ -386,7 +412,7 @@ void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
 
     rt_shared.ready_mask = 0U;
     rt_shared.claimed_count = 0U;
-    rt_shared.m0_skipped = 0U;
+    rt_shared.m0_skipped = (policy == RT_POLICY_STATIC_AOT && rt_shared.q_tail[1] == 0U) ? 1U : 0U;
     rt_shared.m4_active_est_end = 0U;
     rt_shared.plan_ticks = 0U;
     rt_shared.remaining_m4_total = 0U;
@@ -400,7 +426,10 @@ void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
         rt_shared.steals[c] = 0U;
         rt_shared.lock_acquires[c] = 0U;
         rt_shared.q_head[c] = 0U;
-        rt_shared.q_tail[c] = 0U;
+        if (policy != RT_POLICY_STATIC_AOT)
+        {
+            rt_shared.q_tail[c] = 0U;
+        }
     }
 
     for (uint32_t j = 0U; j < rt_shared.job_count; ++j)
@@ -809,6 +838,11 @@ bool rt_m4_prepare_and_start(uint32_t generation, bool *woke_m0_out)
         rt_shared.plan_ticks = rt_now_ticks() - p0;
         wake_m0 = (rt_shared.m0_skipped == 0U);
     }
+    else if (rt_shared.policy == RT_POLICY_STATIC_AOT)
+    {
+        rt_shared.plan_ticks = 0U;
+        wake_m0 = (rt_shared.q_tail[1] > 0U);
+    }
 
     rt_dmb();
     rt_shared.epoch = generation;
@@ -1133,7 +1167,8 @@ void rt_run_core(uint32_t core)
     {
         run_greedy_loop(core);
     }
-    else if (rt_shared.policy == RT_POLICY_STATIC)
+    else if (rt_shared.policy == RT_POLICY_STATIC ||
+             rt_shared.policy == RT_POLICY_STATIC_AOT)
     {
         run_static_loop(core);
     }
@@ -1231,7 +1266,7 @@ static void run_message(void)
     if (epoch <= last_epoch || epoch != rt_shared.epoch ||
         rt_shared.job_count > RT_MAX_JOBS ||
         rt_shared.policy == RT_POLICY_M4_ONLY ||
-        rt_shared.policy > RT_POLICY_COST_AWARE ||
+        rt_shared.policy > RT_POLICY_STATIC_AOT ||
         rt_shared.fir_kernel[1] > 1U ||
         rt_shared.thresh_kernel[1] > 1U)
     {

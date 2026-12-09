@@ -42,7 +42,8 @@ enum
     RT_POLICY_GREEDY = 2,
     RT_POLICY_STATIC = 3,
     RT_POLICY_STEAL = 4,
-    RT_POLICY_COST_AWARE = 5
+    RT_POLICY_COST_AWARE = 5,
+    RT_POLICY_STATIC_AOT = 6
 };
 
 enum
@@ -133,6 +134,8 @@ extern rt_shared_t rt_shared;
 void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
                           uint32_t thresh_k4, uint32_t thresh_k0,
                           uint32_t trace);
+void rt_load_aot_plan(const uint8_t *m4_jobs, uint32_t m4_count,
+                      const uint8_t *m0_jobs, uint32_t m0_count);
 bool rt_m4_prepare_and_start(uint32_t generation, bool *woke_m0_out);
 void rt_run_core(uint32_t core);
 

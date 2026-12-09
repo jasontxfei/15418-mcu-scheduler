@@ -215,7 +215,8 @@ static void test_dag_fir_threshold_reduce_all_policies(void)
         RT_POLICY_GREEDY,
         RT_POLICY_STATIC,
         RT_POLICY_STEAL,
-        RT_POLICY_COST_AWARE
+        RT_POLICY_COST_AWARE,
+        RT_POLICY_STATIC_AOT
     };
 
     for (size_t p_idx = 0U; p_idx < sizeof(policies) / sizeof(policies[0]); ++p_idx)
@@ -313,6 +314,12 @@ static void test_dag_fir_threshold_reduce_all_policies(void)
             rt_shared.pred_edges[pred_cursor++] = (uint8_t)(channels + c);
         }
 
+        if (policy == RT_POLICY_STATIC_AOT)
+        {
+            const uint8_t aot_m4[] = {0U, 1U, 2U, 3U, 4U, 5U, 12U};
+            const uint8_t aot_m0[] = {6U, 7U, 8U, 9U, 10U, 11U};
+            rt_load_aot_plan(aot_m4, 7U, aot_m0, 6U);
+        }
         rt_reset_batch_state(policy, 1U, 1U, 1U, 1U, 1U);
         if (policy == RT_POLICY_M4_ONLY)
         {
@@ -348,11 +355,49 @@ static void test_dag_fir_threshold_reduce_all_policies(void)
     }
 }
 
+static void test_static_aot_independent(void)
+{
+    init_shared_clean();
+    rt_shared.job_count = 4U;
+    for (uint32_t j = 0U; j < 4U; ++j)
+    {
+        rt_shared.jobs[j].op = RT_OP_NOOP;
+        rt_shared.jobs[j].eligible_mask = RT_CORE_ANY;
+    }
+
+    /* Case A: m0_count == 0 skips M0+ wake with zero planning ticks and zero locks. */
+    const uint8_t m4_only_list[4] = {3U, 2U, 1U, 0U};
+    rt_load_aot_plan(m4_only_list, 4U, NULL, 0U);
+    rt_reset_batch_state(RT_POLICY_STATIC_AOT, 1U, 1U, 1U, 1U, 0U);
+    bool woke_m0 = true;
+    assert(rt_m4_prepare_and_start(20U, &woke_m0));
+    assert(!woke_m0 && rt_shared.m0_skipped == 1U && rt_shared.plan_ticks == 0U);
+    rt_run_core(0U);
+    rt_shared.done_epoch[1] = 20U;
+    verify_common_invariants();
+    assert(rt_shared.completed[0] == 4U && rt_shared.completed[1] == 0U);
+    assert(rt_shared.lock_acquires[0] == 0U && rt_shared.lock_acquires[1] == 0U);
+
+    /* Case B: m0_count > 0 wakes M0+ and executes both lists with zero locks. */
+    const uint8_t m4_split[2] = {0U, 2U};
+    const uint8_t m0_split[2] = {1U, 3U};
+    rt_load_aot_plan(m4_split, 2U, m0_split, 2U);
+    rt_reset_batch_state(RT_POLICY_STATIC_AOT, 1U, 1U, 1U, 1U, 0U);
+    run_two_threads(RT_POLICY_STATIC_AOT, 21U);
+    verify_common_invariants();
+    assert(rt_shared.plan_ticks == 0U && rt_shared.m0_skipped == 0U);
+    assert(rt_shared.completed[0] == 2U && rt_shared.completed[1] == 2U);
+    assert(rt_shared.jobs[0].owner == 0U && rt_shared.jobs[2].owner == 0U);
+    assert(rt_shared.jobs[1].owner == 1U && rt_shared.jobs[3].owner == 1U);
+    assert(rt_shared.lock_acquires[0] == 0U && rt_shared.lock_acquires[1] == 0U);
+}
+
 int main(void)
 {
     test_static_priority_and_skip_gate();
     test_cost_aware_affinity_and_straggler();
     test_dag_fir_threshold_reduce_all_policies();
+    test_static_aot_independent();
     printf("PASS: runtime host logic tests (sizeof(rt_shared_t)=%zu bytes)\n",
            sizeof(rt_shared_t));
     return 0;
