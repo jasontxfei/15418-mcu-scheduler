@@ -5,10 +5,21 @@ Project code built on Infineon's dual-CPU application template.
 ## Runtime plan and current scope
 
 Read [PLAN.md](PLAN.md) for the mixed-workload plan and makespan scheduling
-baseline. The current implementation has general FIR kernels, the sequential
-reference, a one-slot cross-core transport, and a concurrent naive greedy batch.
-Threshold, profiled static assignment, stealing, general enqueueing, and
-dependency scheduling remain planned.
+baseline. The current implementation supports `APP_MODE=sequential` (M4-only
+general FIR reference), `APP_MODE=dispatch` (single-slot cross-core transport),
+`APP_MODE=greedy` (first-available FIR baseline), and `APP_MODE=runtime`
+(unified multi-operation runtime with FIR, Threshold, Reduce, profiled static
+assignment, work stealing, cost-aware scheduling, capability constraints, and
+DAG dependencies with buffer refcounts).
+
+[RUNTIME.md](RUNTIME.md) documents the multi-operation per-core cost tables,
+shared SRAM accounting, 14-workload policy comparison at 150/75 MHz and
+100/100 MHz, offline exact-optimum static check, and reproduction commands; its
+captured results are in [benchmarks/runtime-results-150.json](benchmarks/runtime-results-150.json),
+[benchmarks/runtime-results-100.json](benchmarks/runtime-results-100.json), and
+[benchmarks/runtime-summary.csv](benchmarks/runtime-summary.csv). Run
+`python3 tools/measure_runtime.py --clock-mhz 150 --output /tmp/runtime-150`
+or build with `APP_MODE=runtime`.
 
 [DISPATCH.md](DISPATCH.md) explains M4 submission, M0+ wake/execution, shared
 SRAM ownership, tests, and timing; its captured results are in
