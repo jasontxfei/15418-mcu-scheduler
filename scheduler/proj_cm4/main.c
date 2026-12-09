@@ -39,7 +39,10 @@
 * so agrees to indemnify Cypress against all liability.
 *******************************************************************************/
 
-#if MCU_GREEDY_BENCHMARK
+#if MCU_RUNTIME_BENCHMARK
+#include "runtime.h"
+int main(void) { return runtime_benchmark_main(); }
+#elif MCU_GREEDY_BENCHMARK
 #include "greedy_batch.h"
 int main(void) { return greedy_benchmark_main(); }
 #elif MCU_DISPATCH_BENCHMARK

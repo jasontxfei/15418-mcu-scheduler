@@ -55,10 +55,11 @@ CONFIG=Custom
 # Compare with BENCH_OPT=-Os / -O2 / -O3. No LTO or fast-math.
 BENCH_OPT ?= -O2
 
-# sequential retains the M4-only reference; dispatch runs the IPC bring-up.
+# sequential retains the M4-only reference; dispatch runs the IPC bring-up;
+# greedy runs the first-available FIR baseline; runtime runs the full multi-op scheduler.
 APP_MODE ?= sequential
-ifneq ($(filter $(APP_MODE),sequential dispatch greedy),$(APP_MODE))
-$(error APP_MODE must be sequential, dispatch, or greedy)
+ifneq ($(filter $(APP_MODE),sequential dispatch greedy runtime),$(APP_MODE))
+$(error APP_MODE must be sequential, dispatch, greedy, or runtime)
 endif
 
 include ../common_app.mk
