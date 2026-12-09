@@ -12,34 +12,29 @@
   <ul>
     <li>Project proposal: <a href="proposal.html">HTML</a> | <a href="proposal.pdf">PDF</a></li>
     <li>Milestone report: <a href="milestone.html">HTML</a> | <a href="milestone.pdf">PDF</a> | <a href="milestone.tex">LaTeX source</a></li>
-    <li>Final report: forthcoming</li>
+    <li>Final report: <a href="final.html">HTML</a> | <a href="final.pdf">PDF</a> | <a href="final.tex">LaTeX source</a></li>
   </ul>
   <p><a href="https://github.com/jasontxfei/15418-mcu-scheduler">GitHub repository</a></p>
-  <h2>Completed through November 23</h2>
+  <h2>Final summary (December 9, 2026)</h2>
   <ul>
-    <li>Dual-core board bring-up, general FIR kernels, and optimized per-core measurements.</li>
-    <li>Verified shared-memory IPC handoff and bounded concurrent FIR batches with naive greedy assignment.</li>
-    <li>Twenty-five workloads, full-output and ownership checks, and traces confirming real overlap.</li>
-    <li>Greedy beat the fastest tested M4-only reference in 2 of 25 workloads; the milestone report includes slowdowns and the full comparison context.</li>
+    <li>Dual-core PSoC 6 runtime (<code>APP_MODE=runtime</code>) supporting <code>FIR</code>, <code>Threshold</code>, and <code>Reduce</code> operations, capability constraints, and <code>FIR &rarr; Threshold &rarr; Reduce</code> DAGs with buffer refcounting inside 15,856&nbsp;B of shared SRAM.</li>
+    <li>Compared six policies (<code>m4_only</code>, <code>greedy</code>, on-MCU <code>static</code>, bounded deque <code>steal</code>, <code>cost_aware</code>, and XLA-inspired contention-aware <code>static_aot</code>) across 14 workloads at 150/75&nbsp;MHz and 100/100&nbsp;MHz (4,031 verified batches and 66,450 job executions per sweep).</li>
+    <li>Direct hardware contention calibration measured +11.0% to +15.4% M4 FIR slowdown during concurrent M0+ SRAM execution.</li>
+    <li><code>static_aot</code> achieved the fastest parallel makespan on all 14 workloads at 150/75&nbsp;MHz (up to 1.07&times; vs. 150&nbsp;MHz <code>m4_only</code> and 1.02&times; on the 21-job DAG) and up to 1.41&times; at fixed 100/100&nbsp;MHz clocks, while dynamic <code>greedy</code>/<code>steal</code> (1.16&times;) beat <code>static_aot</code> (0.93&times;) under 4&times; cost-prediction errors at 100/100&nbsp;MHz.</li>
   </ul>
-  <p>Threshold jobs, profiled static assignment, work stealing, cost-aware placement, and dependencies remain planned.</p>
-  <h2>Revised schedule</h2>
-  <p>All remaining tasks are shared by Jason Tang and Catherine Li.</p>
+  <h2>Completed schedule</h2>
+  <p>All project tasks were shared by Jason Tang and Catherine Li.</p>
   <table>
 <thead>
 <tr><th scope="col"><strong>Date</strong></th><th scope="col"><strong>Task / deliverable</strong></th><th scope="col"><strong>Owners</strong></th></tr>
 </thead>
 <tbody>
-<tr><td>Nov. 23–25</td><td>Generalize operation descriptors; implement and verify threshold; profile both operations on each core.</td><td>Jason and Catherine</td></tr>
-<tr><td>Nov. 26–29</td><td>Implement profiled greedy static assignment; build mixed-job batches; validate predictions and outputs.</td><td>Jason and Catherine</td></tr>
-<tr><td>Nov.&nbsp;30–<br> Dec.&nbsp;2</td><td>Implement work stealing and bounded ready queues; exercise imbalance and varying sizes; compare static and stealing.</td><td>Jason and Catherine</td></tr>
-<tr><td>Dec. 3–6</td><td>Add cost-aware decisions and a small FIR-to-threshold graph; measure makespan, idle time, scheduling cost, and memory.</td><td>Jason and Catherine</td></tr>
-<tr><td>Dec. 7–9</td><td>Freeze features and fix correctness issues; complete repeated experiments and figures; draft report/poster.</td><td>Jason and Catherine</td></tr>
-<tr><td>Dec. 10</td><td>Review final claims, figures, and reproducibility; submit the final report by 11:59 p.m.</td><td>Jason and Catherine</td></tr>
-<tr><td>Dec. 11</td><td>Prepare the board, architecture explanation, and result figures; present the project together.</td><td>Jason and Catherine</td></tr>
+<tr><td>Nov. 9–23</td><td>Dual-core PSoC 6 bring-up, general FIR kernels, single-job IPC dispatch, naive greedy baseline, and milestone report.</td><td>Jason and Catherine</td></tr>
+<tr><td>Nov. 23–Dec. 6</td><td>Threshold and Reduce kernels, unified multi-op runtime, static/steal/cost-aware policies, capability masks, and DAG refcounting.</td><td>Jason and Catherine</td></tr>
+<tr><td>Dec. 7–9</td><td>XLA-inspired AOT schedule compiler, direct shared-SRAM contention calibration, dual-clock sweeps, and final report.</td><td>Jason and Catherine</td></tr>
+<tr><td>Dec. 10–11</td><td>Final submission and poster session presentation.</td><td>Jason and Catherine</td></tr>
 </tbody>
 </table>
-  <p>Stretch work: investigate broader dependency graphs, arrival jitter, and batching after the core single-board evaluation. Two-board SPI/UART work is deferred unless the main deliverables are complete.</p>
   <h2>Key deadlines</h2>
   <ul>
     <li>Proposal: November 9, 2026, 11:59 p.m.</li>
