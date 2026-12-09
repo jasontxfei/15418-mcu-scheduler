@@ -30,8 +30,8 @@ WORKLOAD_NAMES = [
     'dag_10ch_fir_thresh_reduce',
 ]
 
-POLICIES = ['m4_only', 'greedy', 'static', 'steal', 'cost_aware']
-TRACE_POLICIES = ['greedy', 'static', 'steal', 'cost_aware']
+POLICIES = ['m4_only', 'greedy', 'static', 'steal', 'cost_aware', 'static_aot']
+TRACE_POLICIES = ['greedy', 'static', 'steal', 'cost_aware', 'static_aot']
 OP_NAMES = {0: 'noop', 1: 'fir', 2: 'threshold', 3: 'reduce'}
 
 
@@ -169,9 +169,9 @@ def summarize(raw, clock):
     assert one('rbench_timer_clock_hz') == one('rworker_clock_hz') == timer
     assert one('rbench_timer_ready') == 1
     assert one('rbench_prechecks') == 5
-    assert one('rbench_cal_count') == 30
-    assert one('rbench_records') == 14 * 5
-    assert one('rbench_traces') == 14 * 4
+    assert one('rbench_cal_count') == 32
+    assert one('rbench_records') == 14 * 6
+    assert one('rbench_traces') == 14 * 5
 
     guard_begin = raw['shared_header'][0]
     ready = raw['shared_header'][1]
@@ -181,10 +181,12 @@ def summarize(raw, clock):
     scale = 1_000_000 / timer
     wake_ticks = one('rbench_wake_ticks')
     claim_ticks = one('rbench_claim_ticks')
+    contend_fir = one('rbench_contend_fir_x1024') / 1024.0
+    contend_thr = one('rbench_contend_thr_x1024') / 1024.0
 
     # Parse calibration records
     cal_w = one('rbench_cal_words')
-    assert cal_w == 39 and len(raw['rbench_cal']) == 30 * cal_w
+    assert cal_w == 39 and len(raw['rbench_cal']) == 32 * cal_w
     cal_rows = []
     for off in range(0, len(raw['rbench_cal']), cal_w):
         op, core, kernel, jobs, samples, taps, trials, verified, *ticks = raw['rbench_cal'][off:off + cal_w]
@@ -202,9 +204,9 @@ def summarize(raw, clock):
             ticks_median=med_ticks,
         ))
 
-    # Parse 14 x 5 benchmark records
+    # Parse 14 x 6 benchmark records
     rec_w = one('rbench_record_words')
-    assert rec_w == 108 and len(raw['rbench_results']) == 70 * rec_w
+    assert rec_w == 108 and len(raw['rbench_results']) == 84 * rec_w
     rows = []
     for off in range(0, len(raw['rbench_results']), rec_w):
         (
@@ -214,7 +216,7 @@ def summarize(raw, clock):
         ticks, m4, m0 = rest[:31], rest[31:62], rest[62:93]
         plan_ticks, sm4, sm0, lm4, lm0, skip_trials = rest[93:99]
         assert all(a + b == jobs for a, b in zip(m4, m0))
-        pol_idx = {0: 0, 2: 1, 3: 2, 4: 3, 5: 4}[policy_enum]
+        pol_idx = {0: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5}[policy_enum]
         rows.append(dict(
             workload_id=wid,
             workload=WORKLOAD_NAMES[wid],
@@ -240,16 +242,16 @@ def summarize(raw, clock):
             m0_skipped_trials=skip_trials,
         ))
 
-    # Parse 14 x 4 trace records and verify DAG / overlap invariants
+    # Parse 14 x 5 trace records and verify DAG / overlap invariants
     tr_w = one('rbench_trace_words')
-    assert tr_w == 271 and len(raw['rbench_traces_buf']) == 56 * tr_w
+    assert tr_w == 271 and len(raw['rbench_traces_buf']) == 70 * tr_w
     traces = []
     for off in range(0, len(raw['rbench_traces_buf']), tr_w):
         (
             wid, policy_enum, jobs, elapsed, overlap, m4_busy, m0_busy,
             m4_jobs, m0_jobs, plan_ticks, m0_skipped, sm4, sm0, lm4, lm0, *flat
         ) = raw['rbench_traces_buf'][off:off + tr_w]
-        pol_name = {2: 'greedy', 3: 'static', 4: 'steal', 5: 'cost_aware'}[policy_enum]
+        pol_name = {2: 'greedy', 3: 'static', 4: 'steal', 5: 'cost_aware', 6: 'static_aot'}[policy_enum]
         intervals = []
         for j in range(jobs):
             op, samples, taps, owner, s, e, est4, est0 = flat[j * 8:j * 8 + 8]
@@ -307,7 +309,7 @@ def summarize(raw, clock):
             has_deps=wrows['m4_only']['has_deps'],
             m4_only_us=seq,
         )
-        for p in ['greedy', 'static', 'steal', 'cost_aware']:
+        for p in ['greedy', 'static', 'steal', 'cost_aware', 'static_aot']:
             entry[f'{p}_us'] = wrows[p]['batch_us_median']
             entry[f'{p}_speedup'] = seq / wrows[p]['batch_us_median']
             entry[f'{p}_m0_jobs'] = wrows[p]['m0_jobs_median']
@@ -325,6 +327,7 @@ def summarize(raw, clock):
     return dict(
         wake_us=wake_ticks * scale,
         claim_us=claim_ticks * scale,
+        contention=dict(fir_slowdown=contend_fir, thr_slowdown=contend_thr, m0_slowdown=0.04),
         fir_kernels=raw['rbench_fir_kernel'],
         thresh_kernels=raw['rbench_thresh_kernel'],
         calibration=cal_rows,
@@ -368,21 +371,27 @@ def main():
     with (out / 'summary.csv').open('w', newline='') as f:
         fields = [
             'workload_id', 'workload', 'jobs', 'has_deps', 'm4_only_us',
-            'greedy_us', 'static_us', 'steal_us', 'cost_aware_us',
-            'greedy_speedup', 'static_speedup', 'steal_speedup', 'cost_aware_speedup',
+            'greedy_us', 'static_us', 'steal_us', 'cost_aware_us', 'static_aot_us',
+            'greedy_speedup', 'static_speedup', 'steal_speedup', 'cost_aware_speedup', 'static_aot_speedup',
         ]
         writer = csv.DictWriter(f, fieldnames=fields, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(summary['comparisons'])
 
-    print(f"PASS ({args.clock_mhz} MHz): NOOP wake={summary['wake_us']:.2f}us, claim={summary['claim_us']:.2f}us", flush=True)
+    c_info = summary['contention']
+    print(
+        f"PASS ({args.clock_mhz} MHz): wake={summary['wake_us']:.2f}us, claim={summary['claim_us']:.2f}us, "
+        f"contend_fir={c_info['fir_slowdown']*100:.1f}%, contend_thr={c_info['thr_slowdown']*100:.1f}%",
+        flush=True,
+    )
     for c in summary['comparisons']:
         print(
             f"{c['workload']:26s} | M4={c['m4_only_us']:7.2f} | "
             f"G={c['greedy_us']:7.2f}({c['greedy_speedup']:.2f}x) | "
             f"S={c['static_us']:7.2f}({c['static_speedup']:.2f}x) | "
             f"W={c['steal_us']:7.2f}({c['steal_speedup']:.2f}x) | "
-            f"C={c['cost_aware_us']:7.2f}({c['cost_aware_speedup']:.2f}x)",
+            f"C={c['cost_aware_us']:7.2f}({c['cost_aware_speedup']:.2f}x) | "
+            f"AOT={c['static_aot_us']:7.2f}({c['static_aot_speedup']:.2f}x)",
             flush=True,
         )
 

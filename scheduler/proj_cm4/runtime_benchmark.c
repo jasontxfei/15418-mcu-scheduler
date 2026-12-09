@@ -1,16 +1,17 @@
 /* Multi-operation heterogeneous runtime benchmark & calibration suite. */
 #if MCU_RUNTIME_BENCHMARK
 #include "runtime.h"
+#include "aot_schedules.h"
 #include "cy_pdl.h"
 #include "cybsp.h"
 #include <string.h>
 
 #define RB_WORKLOADS 14U
-#define RB_POLICIES 5U
-#define RB_TRACE_POLICIES 4U
+#define RB_POLICIES 6U
+#define RB_TRACE_POLICIES 5U
 #define RB_TRIALS 31U
 #define RB_WARMUPS 3U
-#define RB_CAL_RECORDS 30U
+#define RB_CAL_RECORDS 32U
 
 #define POISON_I32 0x13572468
 #define POISON_U8 0xA5U
@@ -73,6 +74,8 @@ volatile uint32_t rbench_fir_kernel[2] = {1U, 1U};
 volatile uint32_t rbench_thresh_kernel[2] = {1U, 1U};
 volatile uint32_t rbench_wake_ticks = 0U;
 volatile uint32_t rbench_claim_ticks = 0U;
+volatile uint32_t rbench_contend_fir_x1024 = 0U;
+volatile uint32_t rbench_contend_thr_x1024 = 0U;
 
 volatile rbench_cal_t rbench_cal[RB_CAL_RECORDS];
 volatile rbench_result_t rbench_results[RB_WORKLOADS][RB_POLICIES];
@@ -764,6 +767,154 @@ static bool calibrate_costs(void)
                       red_med[c][0] / 4U, 64U,
                       red_med[c][1] / 2U, 512U);
     }
+
+    /* Profile shared-SRAM bus contention directly (Records 30 and 31):
+     * M4 runs FIR(64, 32t) while M0+ is guaranteed active inside FIR (Rec 30)
+     * or Threshold (Rec 31). */
+    const uint32_t fk4 = rbench_fir_kernel[0];
+    const uint32_t fk0 = rbench_fir_kernel[1];
+    const uint32_t tk4 = rbench_thresh_kernel[0];
+    const uint32_t tk0 = rbench_thresh_kernel[1];
+
+    /* Record 30: 8 FIR(64,32t) on M4 concurrently with 4 FIR(64,32t) on M0+. */
+    {
+        volatile rbench_cal_t *rec = &rbench_cal[idx++];
+        rec->op = RT_OP_FIR;
+        rec->core = 0U;
+        rec->kernel = 2U; /* Contended tag */
+        rec->jobs = 8U;
+        rec->samples = 64U;
+        rec->taps = 32U;
+        rec->trials = RB_TRIALS;
+        rec->verified = 0U;
+
+        clear_descriptor_area();
+        uint32_t seed = 0xC0470001U;
+        if (!add_fir_plan(0U, 32U, &seed))
+        {
+            return false;
+        }
+        for (uint32_t j = 0U; j < 12U; ++j)
+        {
+            fill_fir_job(j, 0U, 64U, j * 64U, j * 65U, RT_CORE_ANY, &seed);
+        }
+        rt_shared.job_count = 12U;
+        const uint8_t m4_list[8] = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U};
+        const uint8_t m0_list[4] = {8U, 9U, 10U, 11U};
+
+        for (uint32_t trial = 0U; trial < RB_TRIALS + RB_WARMUPS; ++trial)
+        {
+            poison_outputs_for_jobs();
+            rt_load_aot_plan(m4_list, 8U, m0_list, 4U);
+            rt_reset_batch_state(RT_POLICY_STATIC_AOT, fk4, fk0, tk4, tk0, 0U);
+            const uint32_t gen = ++epoch;
+            bool woke_m0 = false;
+            if (!rt_m4_prepare_and_start(gen, &woke_m0) || !woke_m0)
+            {
+                return false;
+            }
+            uint32_t wait = 0U;
+            while (rt_shared.jobs[8].state != RT_STATE_RUNNING)
+            {
+                __DMB();
+                if (++wait == 2000000U)
+                {
+                    return false;
+                }
+            }
+            const uint32_t t0 = now_ticks();
+            rt_run_core(0U);
+            const uint32_t dt = now_ticks() - t0;
+            while (!rt_worker_finished(gen)) {}
+            if (!verify_batch())
+            {
+                return false;
+            }
+            if (trial >= RB_WARMUPS)
+            {
+                rec->ticks[trial - RB_WARMUPS] = dt;
+                ++rec->verified;
+            }
+        }
+        ++rbench_cal_count;
+        const uint32_t conc_med = sort_median31(rec->ticks);
+        const uint32_t solo_med = fir_med[0][fk4][1];
+        rbench_contend_fir_x1024 = (conc_med > solo_med) ?
+            (uint32_t)(((uint64_t)(conc_med - solo_med) * 1024ULL) / solo_med) : 0U;
+    }
+
+    /* Record 31: 2 FIR(64,32t) on M4 concurrently with 8 Threshold(128) on M0+. */
+    {
+        volatile rbench_cal_t *rec = &rbench_cal[idx++];
+        rec->op = RT_OP_THRESHOLD;
+        rec->core = 0U;
+        rec->kernel = 2U; /* Contended tag */
+        rec->jobs = 2U;
+        rec->samples = 64U;
+        rec->taps = 32U;
+        rec->trials = RB_TRIALS;
+        rec->verified = 0U;
+
+        clear_descriptor_area();
+        uint32_t seed = 0xC0470002U;
+        if (!add_fir_plan(0U, 32U, &seed))
+        {
+            return false;
+        }
+        for (uint32_t j = 0U; j < 2U; ++j)
+        {
+            fill_fir_job(j, 0U, 64U, j * 64U, j * 65U, RT_CORE_ANY, &seed);
+        }
+        for (uint32_t j = 0U; j < 8U; ++j)
+        {
+            fill_thresh_job(2U + j, 128U, 130U + j * 128U, j * 129U,
+                            0, RT_CORE_ANY, true, &seed);
+        }
+        rt_shared.job_count = 10U;
+        const uint8_t m4_list[2] = {0U, 1U};
+        const uint8_t m0_list[8] = {2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U};
+
+        for (uint32_t trial = 0U; trial < RB_TRIALS + RB_WARMUPS; ++trial)
+        {
+            poison_outputs_for_jobs();
+            rt_load_aot_plan(m4_list, 2U, m0_list, 8U);
+            rt_reset_batch_state(RT_POLICY_STATIC_AOT, fk4, fk0, tk4, tk0, 0U);
+            const uint32_t gen = ++epoch;
+            bool woke_m0 = false;
+            if (!rt_m4_prepare_and_start(gen, &woke_m0) || !woke_m0)
+            {
+                return false;
+            }
+            uint32_t wait = 0U;
+            while (rt_shared.jobs[2].state != RT_STATE_RUNNING)
+            {
+                __DMB();
+                if (++wait == 2000000U)
+                {
+                    return false;
+                }
+            }
+            const uint32_t t0 = now_ticks();
+            rt_run_core(0U);
+            const uint32_t dt = now_ticks() - t0;
+            while (!rt_worker_finished(gen)) {}
+            if (!verify_batch())
+            {
+                return false;
+            }
+            if (trial >= RB_WARMUPS)
+            {
+                rec->ticks[trial - RB_WARMUPS] = dt;
+                ++rec->verified;
+            }
+        }
+        ++rbench_cal_count;
+        const uint32_t conc_med = sort_median31(rec->ticks);
+        const uint32_t solo_2 = fir_med[0][fk4][1] / 4U;
+        rbench_contend_thr_x1024 = (conc_med > solo_2) ?
+            (uint32_t)(((uint64_t)(conc_med - solo_2) * 1024ULL) / solo_2) : 0U;
+    }
+
     return idx == RB_CAL_RECORDS;
 }
 
@@ -1090,11 +1241,16 @@ static bool run_prechecks(void)
     uint32_t seed = 0x99887766U;
     /* 0: Empty batch across all parallel policies. */
     clear_descriptor_area();
-    const uint32_t par_pol[4] = {
-        RT_POLICY_GREEDY, RT_POLICY_STATIC, RT_POLICY_STEAL, RT_POLICY_COST_AWARE
+    const uint32_t par_pol[5] = {
+        RT_POLICY_GREEDY, RT_POLICY_STATIC, RT_POLICY_STEAL,
+        RT_POLICY_COST_AWARE, RT_POLICY_STATIC_AOT
     };
-    for (uint32_t p = 0U; p < 4U; ++p)
+    for (uint32_t p = 0U; p < 5U; ++p)
     {
+        if (par_pol[p] == RT_POLICY_STATIC_AOT)
+        {
+            rt_load_aot_plan(NULL, 0U, NULL, 0U);
+        }
         if (!execute_batch(par_pol[p], 1U, 1U, 1U, 1U, 0U) || !verify_batch())
         {
             return false;
@@ -1128,8 +1284,13 @@ static bool run_prechecks(void)
         fill_fir_job(j, 0U, 32U, j * 32U, j * 33U, RT_CORE_M4_BIT, &seed);
     }
     rt_shared.job_count = 4U;
-    for (uint32_t p = 0U; p < 4U; ++p)
+    for (uint32_t p = 0U; p < 5U; ++p)
     {
+        if (par_pol[p] == RT_POLICY_STATIC_AOT)
+        {
+            const uint8_t m4_only[4] = {0U, 1U, 2U, 3U};
+            rt_load_aot_plan(m4_only, 4U, NULL, 0U);
+        }
         if (!execute_batch(par_pol[p], 1U, 1U, 1U, 1U, 0U) || !verify_batch() ||
             rt_shared.completed[1] != 0U)
         {
@@ -1158,8 +1319,13 @@ static bool run_prechecks(void)
     {
         return false;
     }
-    for (uint32_t p = 0U; p < 4U; ++p)
+    for (uint32_t p = 0U; p < 5U; ++p)
     {
+        if (par_pol[p] == RT_POLICY_STATIC_AOT)
+        {
+            const rt_aot_plan_t *ap = &aot_plans_150[13];
+            rt_load_aot_plan(ap->m4_jobs, ap->m4_count, ap->m0_jobs, ap->m0_count);
+        }
         if (!execute_batch(par_pol[p], 1U, 1U, 1U, 1U, 0U) || !verify_batch())
         {
             return false;
@@ -1185,8 +1351,12 @@ static bool measure_all(void)
         RT_POLICY_GREEDY,
         RT_POLICY_STATIC,
         RT_POLICY_STEAL,
-        RT_POLICY_COST_AWARE
+        RT_POLICY_COST_AWARE,
+        RT_POLICY_STATIC_AOT
     };
+
+    const rt_aot_plan_t *aot_table = (rbench_core_clock_hz == 150000000U) ?
+                                     aot_plans_150 : aot_plans_100;
 
     for (uint32_t wid = 0U; wid < RB_WORKLOADS; ++wid)
     {
@@ -1206,6 +1376,11 @@ static bool measure_all(void)
         for (uint32_t p_idx = 0U; p_idx < RB_POLICIES; ++p_idx)
         {
             const uint32_t policy = pol_ids[p_idx];
+            if (policy == RT_POLICY_STATIC_AOT)
+            {
+                const rt_aot_plan_t *ap = &aot_table[wid];
+                rt_load_aot_plan(ap->m4_jobs, ap->m4_count, ap->m0_jobs, ap->m0_count);
+            }
             volatile rbench_result_t *res = &rbench_results[wid][p_idx];
             res->workload_id = wid;
             res->policy = policy;
@@ -1252,7 +1427,13 @@ static bool measure_all(void)
 
         for (uint32_t t_idx = 0U; t_idx < RB_TRACE_POLICIES; ++t_idx)
         {
-            if (!save_trace(wid, t_idx, pol_ids[t_idx + 1U]))
+            const uint32_t t_pol = pol_ids[t_idx + 1U];
+            if (t_pol == RT_POLICY_STATIC_AOT)
+            {
+                const rt_aot_plan_t *ap = &aot_table[wid];
+                rt_load_aot_plan(ap->m4_jobs, ap->m4_count, ap->m0_jobs, ap->m0_count);
+            }
+            if (!save_trace(wid, t_idx, t_pol))
             {
                 return false;
             }
