@@ -104,8 +104,23 @@ For the 12 independent workloads, offline exact enumeration on the Mac (`exact_a
 
 1. **AOT Compilation (`static_aot`) vs On-MCU `static`:** Removing `~19–65 µs` of runtime planning overhead and accounting for measured **11.0–15.4%** shared-SRAM bus contention makes `static_aot` the fastest parallel policy on **all 14 workloads at 150/75 MHz** and **11 of 14 workloads at 100/100 MHz**. At 150/75 MHz, `static_aot` beats M4-only on **8 of 14 workloads**, reaching **1.07×** on `fir_32x64_t32`, `thresh_4x256`, `fir_mixed_32_t32`, `mixed_fir16_thresh16`, and **1.02×** on `dag_10ch_fir_thresh_reduce` (`553.81 µs` vs `563.40 µs`); at 100/100 MHz it reaches **1.41×** on `thresh_4x256` and **1.10–1.12×** on both DAG pipelines.
 2. **Coarse straggler avoidance (`fir_4x512_t16`, `fir_2x1024_t16`, `mixed_fir4_thresh8_coarse`):** Blind work-first policies (`greedy` and `steal`) let M0+ claim a 1024-sample FIR job (~1,900 µs at 75 MHz) and slow down to **0.33×** (`2094 µs` vs `686 µs`). `static`, `cost_aware`, and `static_aot` keep those coarse FIRs on M4 (`691–701 µs`), and on `mixed_fir4_thresh8_coarse` `static_aot` offloads the 8 Threshold jobs to M0+ (`4 / 8`) for **1.04×** (`700.27 µs`) while `greedy` (`0.72×`) and `steal` (`0.60×`) lose.
-3. **When AOT Static Loses to Dynamic Work Stealing (`mixed_mispredicted` at 100/100 MHz):** Under 4× injected cost-model errors at 100/100 MHz, `static_aot` trusts the mispredicted estimates offline (`9 M4 / 15 M0+` split) and slows down to **0.93× (`803.24 µs`)**, whereas dynamic `greedy` (`646.19 µs`) and `steal` (`648.18 µs`) ignore the stale cost table and achieve **1.16×** speedup.
-4. **Tiny-job limits (`fir_32x1_t8`):** Even with `0 µs` planning and `0` M0+ offload (`m0_skipped = 1`), `static_aot` (`57.76 µs`) still trails direct M4 (`21.83 µs`) on 32 1-sample jobs because per-job descriptor state updates and bounds checks in `runtime.c` exceed the ~0.68 µs per-job compute time.
+3. **When AOT Static Loses to Dynamic Work Stealing (`mixed_mispredicted`):** Because `mixed_mispredicted` scales *both* `est_m4` and `est_m0` by the same perturbation (`4×` or `1/4`), each job's M0+/M4 affinity ratio is preserved (`static_aot` still routes all 8 Threshold jobs to M0+). At 150/75 MHz, the perturbed split (`7 FIR32 + 7 FIR4` on M4 vs `1 FIR32 + 1 FIR4 + 8 Threshold` on M0+) happened to balance (`449 µs` M4 busy vs `398 µs` M0+ busy, **1.07×**). At 100/100 MHz, however, the `4×` underestimate tricked `static_aot` into offloading `3 FIR32 + 4 FIR4 + 8 Threshold` onto M0+ (`767 µs` M0+ busy vs `474 µs` M4 busy), slowing down to **0.93× (`803.24 µs`)** while dynamic `greedy` (`646.19 µs`) and `steal` (`648.18 µs`) adapted and hit **1.16×**.
+4. **Tiny-job extrapolation limit (`fir_32x1_t8`):** The linear FIR model (`fixed + per_sample * S + per_mac * S * T`) fitted at `S = 64, 256` extrapolated `S = 1` as `1.69 µs/job` (`54 µs` total at 150 MHz) instead of the actual `0.68 µs/job` (`21.83 µs`), causing `static_aot` to offload 5 jobs (`57.76 µs`) rather than skipping M0+ (`0.38×`). Even when skipping M0+, `cost_aware` (`67.56 µs`) still trails direct M4 due to per-job state and bounds checks in `runtime.c`.
+
+### 5.1 Theoretical Speedup Ceiling & Sanity Check
+
+With M0+/M4 speed ratio $R = T_{\text{M0+}} / T_{\text{M4}}$, measured M4 shared-SRAM contention slowdown $\alpha_4$ (`11.0–15.4%`), and M0+ slowdown $\alpha_0$ (~`4%`), the contention-adjusted heterogeneous throughput ceiling is:
+
+$$S_{\max} = \frac{1}{1 + \alpha_4} + \frac{1}{R(1 + \alpha_0)}$$
+
+| Workload & Clock | $R$ (M0+/M4) | Ideal Ceiling ($1 + 1/R$) | Contention Ceiling ($S_{\max}$) | Measured `static_aot` |
+| --- | ---: | ---: | ---: | ---: |
+| `fir_32x64_t32` (150/75 MHz) | 4.88× | 1.20× | **1.10×** | **1.07×** (~97% of ceiling) |
+| `fir_32x64_t8` (150/75 MHz) | 5.71× | 1.18× | **1.07×** | **0.99×** (dispatch eats margin) |
+| `thresh_4x256` (100/100 MHz) | 1.32× | 1.76× | **1.62×** | **1.41×** (with 7.41 µs wake) |
+| `fir_32x64_t32` (100/100 MHz) | 2.43× | 1.41× | **1.28×** | **1.20×** (`greedy`: **1.23×**) |
+
+This explains why 150/75 MHz speedups on DSP `FIR` peak near `1.07×`: M4's 2× clock advantage plus `SMLADX` instructions limit M0+ to ~17–20% of M4 throughput, and bus contention consumes ~11% of M4's speed during overlap.
 
 ## 6. Reproduction
 
