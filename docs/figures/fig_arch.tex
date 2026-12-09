@@ -1,0 +1,76 @@
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  box/.style={draw, rounded corners=4pt, align=center, inner sep=4pt, font=\scriptsize},
+  >=stealth
+]
+  % Host AOT
+  \node[box, fill=blue!6, draw=blue!70!black, minimum width=3.9cm, minimum height=2.25cm] (host) at (1.95, 4.15) {
+    \textbf{\small Host AOT Compiler}\\[2pt]
+    \texttt{tools/aot\_compile.py}\\
+    Calibrated JSON + Contention\\
+    ($+11.0\text{--}15.4\%$ SRAM)\\[3pt]
+    \colorbox{blue!15}{\texttt{aot\_schedules.h} (1,904\,B)}
+  };
+
+  % Hardware IPC / Timer
+  \node[box, fill=amber!12, draw=amber!80!black, minimum width=3.9cm, minimum height=2.1cm] (ipc) at (1.95, 1.3) {
+    \textbf{\small Hardware Sync \& Timing}\\[2pt]
+    IPC Ch.\,8: M0+ Wake ($\sim 8.0\,\mu\text{s}$)\\
+    IPC Ch.\,9: Claim / DAG Lock\\
+    TCPWM0: Common Counter\\
+    {\tiny (75\,MHz @ 150/75; 100\,MHz @ 100/100)}
+  };
+
+  % M4
+  \node[box, fill=slate!6, draw=slate!80!black, minimum width=5.0cm, minimum height=2.05cm] (m4) at (7.15, 4.35) {
+    \textbf{\small Cortex-M4 (Coordinator + Worker)}\\[2pt]
+    150 or 100\,MHz $\cdot$ ARMv7E-M $\cdot$ \texttt{SMLADX} DSP\\
+    26,776\,B \texttt{.text} $\cdot$ 254\,KiB Private SRAM\\
+    6 Policies: M4-Only, Greedy, Static,\\
+    Steal, Cost-Aware, AOT Static
+  };
+
+  % Bus
+  \node[box, fill=red!8, draw=red!70!black, minimum width=4.3cm, minimum height=0.58cm] (bus) at (7.15, 2.8) {
+    \textbf{Shared AHB / SRAM Bus ($+11.0\text{--}15.4\%$)}
+  };
+
+  % M0+
+  \node[box, fill=teal!6, draw=teal!80!black, minimum width=5.0cm, minimum height=2.0cm] (m0) at (7.15, 1.25) {
+    \textbf{\small Cortex-M0+ (Worker)}\\[2pt]
+    75 or 100\,MHz $\cdot$ ARMv6-M (No DSP)\\
+    18,416\,B \texttt{.text} ($\le 32$\,KiB) $\cdot$ 16\,KiB SRAM\\
+    \texttt{WFI} sleep between batches; executes\\
+    FIR, Threshold, Reduce \& DAG unlocks
+  };
+
+  % Shared SRAM outer
+  \draw[rounded corners=5pt, fill=slate!4, draw=slate!80!black, thick] (10.35, 0.25) rectangle (16.25, 5.4);
+  \node[align=center, font=\small] at (13.3, 5.02) {\textbf{Shared \texttt{.runtime\_shared} SRAM}};
+  \node[align=center, font=\scriptsize, text=slate!70!black] at (13.3, 4.65) {\texttt{0x08043800} $\cdot$ 15,856\,B ($\le 16,384$\,B)};
+
+  \node[box, fill=slate!14, draw=slate!60!black, minimum width=5.4cm, minimum height=1.25cm] (s1) at (13.3, 3.72) {
+    \textbf{Data Pools \& Plans (14,080\,B)}\\
+    {\tiny \texttt{fir\_in[2048]} (4,096\,B) $\cdot$ \texttt{mid\_buf[2080]} (8,320\,B)}\\
+    {\tiny \texttt{mask\_buf[1056]} $\cdot$ \texttt{reduce\_out[16]} $\cdot$ \texttt{plans[8]}}
+  };
+  \node[box, fill=blue!10, draw=blue!60!black, minimum width=5.4cm, minimum height=1.15cm] (s2) at (13.3, 2.32) {
+    \textbf{Job Descriptors (1,152\,B)}\\
+    {\tiny \texttt{jobs[32]} (36\,B/job): op, offsets, cap mask,}\\
+    {\tiny \texttt{est\_ticks[2]}, owner, claims, deps, trace}
+  };
+  \node[box, fill=teal!10, draw=teal!70!black, minimum width=5.4cm, minimum height=1.15cm] (s3) at (13.3, 0.96) {
+    \textbf{Queues, DAG \& Control (624\,B)}\\
+    {\tiny \texttt{queue\_items[2][32]}, \texttt{edges[64]}, \texttt{pred\_edges[64]},}\\
+    {\tiny \texttt{live\_refs[32]}, \texttt{ready\_mask}, epoch, guards}
+  };
+
+  % Arrows
+  \draw[->, thick, blue!70!black] (host.east) -- (4.65, 4.15);
+  \draw[->, thick, slate!75!black] (ipc.east) -- (4.65, 1.3);
+  \draw[->, thick, slate!75!black] (3.9, 1.85) -- (4.28, 1.85) -- (4.28, 3.72) -- (4.65, 3.72);
+  \draw[thick, slate!75!black] (m4.south) -- (bus.north);
+  \draw[thick, slate!75!black] (bus.south) -- (m0.north);
+  \draw[->, thick, slate!75!black] (m4.east) -- (10.35, 3.3);
+  \draw[->, thick, slate!75!black] (m0.east) -- (10.35, 2.3);
+\end{tikzpicture}

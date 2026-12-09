@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 560" width="820" height="560" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect x="0" y="0" width="820" height="560" fill="#ffffff"/>
+  <text x="460.0" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Speedup vs. 150 MHz M4-Only Reference (150/75 MHz)</text>
+  <rect x="163" y="33" width="11" height="11" rx="2" fill="#64748b"/>
+  <text x="178" y="42.5" font-size="10.5" fill="#1e293b">Greedy</text>
+  <rect x="271" y="33" width="11" height="11" rx="2" fill="#0d9488"/>
+  <text x="286" y="42.5" font-size="10.5" fill="#1e293b">Static</text>
+  <rect x="379" y="33" width="11" height="11" rx="2" fill="#d97706"/>
+  <text x="394" y="42.5" font-size="10.5" fill="#1e293b">Steal</text>
+  <rect x="487" y="33" width="11" height="11" rx="2" fill="#7c3aed"/>
+  <text x="502" y="42.5" font-size="10.5" fill="#1e293b">Cost-Aware</text>
+  <rect x="595" y="33" width="11" height="11" rx="2" fill="#2563eb"/>
+  <text x="610" y="42.5" font-size="10.5" fill="#1e293b">AOT Static</text>
+  <line x1="148.0" y1="56" x2="148.0" y2="518.0" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="148.0" y="534.0" text-anchor="middle" font-size="10" fill="#475569">0.00x</text>
+  <line x1="272.8" y1="56" x2="272.8" y2="518.0" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="272.8" y="534.0" text-anchor="middle" font-size="10" fill="#475569">0.25x</text>
+  <line x1="397.6" y1="56" x2="397.6" y2="518.0" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="397.6" y="534.0" text-anchor="middle" font-size="10" fill="#475569">0.50x</text>
+  <line x1="522.4" y1="56" x2="522.4" y2="518.0" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="522.4" y="534.0" text-anchor="middle" font-size="10" fill="#475569">0.75x</text>
+  <line x1="647.2" y1="56" x2="647.2" y2="518.0" stroke-dasharray="4,3" stroke="#0f172a" stroke-width="1.3"/>
+  <text x="647.2" y="534.0" text-anchor="middle" font-size="10" fill="#475569">1.00x</text>
+  <line x1="772.0" y1="56" x2="772.0" y2="518.0" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="772.0" y="534.0" text-anchor="middle" font-size="10" fill="#475569">1.25x</text>
+  <text x="460.0" y="552" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">Speedup (M4-Only Elapsed / Policy Elapsed; &gt;1.0x is faster)</text>
+  <text x="140" y="75.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR 32x64 t8</text>
+  <rect x="148" y="60.0" width="409.0" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="65.8" width="449.5" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="71.7" width="410.8" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="77.6" width="424.4" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="83.5" width="495.6" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="651.2" y="87.7" font-size="9.5" font-weight="700" fill="#1e40af">0.99x</text>
+  <rect x="148" y="89.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="108.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR 32x64 t32</text>
+  <rect x="148" y="93.0" width="503.0" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="98.8" width="511.9" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="104.7" width="502.8" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="110.6" width="498.1" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="116.5" width="534.9" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="686.9" y="120.7" font-size="9.5" font-weight="700" fill="#1e40af">1.07x</text>
+  <text x="140" y="141.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR 4x512 t16</text>
+  <rect x="148" y="126.0" width="321.0" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="131.8" width="486.1" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="137.7" width="320.4" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="143.6" width="493.4" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="149.5" width="494.2" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="651.2" y="153.7" font-size="9.5" font-weight="700" fill="#1e40af">0.99x</text>
+  <rect x="148" y="155.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="174.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR 2x1024 t16</text>
+  <rect x="148" y="159.0" width="163.7" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="164.8" width="488.9" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="170.7" width="163.5" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="176.6" width="495.3" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="182.5" width="495.8" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="651.2" y="186.7" font-size="9.5" font-weight="700" fill="#1e40af">0.99x</text>
+  <text x="140" y="207.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR 32x1 t8</text>
+  <rect x="148" y="192.0" width="77.3" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="197.8" width="115.0" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="203.7" width="94.0" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="209.6" width="161.3" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="215.5" width="188.6" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="340.6" y="219.7" font-size="9.5" font-weight="700" fill="#1e40af">0.38x</text>
+  <rect x="148" y="221.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="240.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Thr 16x64</text>
+  <rect x="148" y="225.0" width="342.4" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="230.8" width="338.1" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="236.7" width="341.2" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="242.6" width="316.2" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="248.5" width="437.1" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="589.1" y="252.7" font-size="9.5" font-weight="700" fill="#1e40af">0.88x</text>
+  <text x="140" y="273.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Thr 4x256</text>
+  <rect x="148" y="258.0" width="507.8" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="263.8" width="450.7" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="269.7" width="480.7" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="275.6" width="455.5" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="281.5" width="536.0" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="688.0" y="285.7" font-size="9.5" font-weight="700" fill="#1e40af">1.07x</text>
+  <rect x="148" y="287.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="306.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">FIR Mixed 32</text>
+  <rect x="148" y="291.0" width="531.1" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="296.8" width="504.2" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="302.7" width="505.1" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="308.6" width="501.9" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="314.5" width="534.1" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="686.1" y="318.7" font-size="9.5" font-weight="700" fill="#1e40af">1.07x</text>
+  <text x="140" y="339.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Mix 16F+16T</text>
+  <rect x="148" y="324.0" width="492.6" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="329.8" width="507.0" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="335.7" width="526.9" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="341.6" width="481.0" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="347.5" width="535.0" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="687.0" y="351.7" font-size="9.5" font-weight="700" fill="#1e40af">1.07x</text>
+  <rect x="148" y="353.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="372.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Mix 4F+8T</text>
+  <rect x="148" y="357.0" width="360.0" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="362.8" width="507.6" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="368.7" width="301.2" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="374.6" width="500.8" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="380.5" width="521.5" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="673.5" y="384.7" font-size="9.5" font-weight="700" fill="#1e40af">1.04x</text>
+  <text x="140" y="405.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Mix M4-Cap</text>
+  <rect x="148" y="390.0" width="508.2" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="395.8" width="503.1" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="401.7" width="505.4" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="407.6" width="491.9" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="413.5" width="517.5" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="669.5" y="417.7" font-size="9.5" font-weight="700" fill="#1e40af">1.04x</text>
+  <rect x="148" y="419.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="438.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">Mix Mispred</text>
+  <rect x="148" y="423.0" width="471.3" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="428.8" width="477.7" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="434.7" width="460.0" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="440.6" width="456.5" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="446.5" width="533.0" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="685.0" y="450.7" font-size="9.5" font-weight="700" fill="#1e40af">1.07x</text>
+  <text x="140" y="471.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">DAG 12ch F->T</text>
+  <rect x="148" y="456.0" width="409.1" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="461.8" width="431.9" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="467.7" width="366.9" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="473.6" width="375.1" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="479.5" width="489.6" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="651.2" y="483.7" font-size="9.5" font-weight="700" fill="#1e40af">0.98x</text>
+  <rect x="148" y="485.0" width="624" height="33.0" fill="#f8fafc"/>
+  <text x="140" y="504.1" text-anchor="end" font-size="10.5" font-weight="600" fill="#1e293b">DAG 10ch+Red</text>
+  <rect x="148" y="489.0" width="429.9" height="4.8" rx="1" fill="#64748b"/>
+  <rect x="148" y="494.8" width="473.0" height="4.8" rx="1" fill="#0d9488"/>
+  <rect x="148" y="500.7" width="474.9" height="4.8" rx="1" fill="#d97706"/>
+  <rect x="148" y="506.6" width="421.6" height="4.8" rx="1" fill="#7c3aed"/>
+  <rect x="148" y="512.5" width="507.8" height="4.8" rx="1" fill="#2563eb"/>
+  <text x="659.8" y="516.7" font-size="9.5" font-weight="700" fill="#1e40af">1.02x</text>
+  <line x1="148" y1="56" x2="148" y2="518.0" stroke="#334155" stroke-width="1"/>
+  <line x1="148" y1="518.0" x2="772.0" y2="518.0" stroke="#334155" stroke-width="1"/>
+</svg>
