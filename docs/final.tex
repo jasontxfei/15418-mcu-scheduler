@@ -404,11 +404,40 @@ Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:
 \end{enumerate}
 
 \subsection{Shared-SRAM Traffic and Arithmetic Intensity}
-While loading sensor inputs into memory happens outside the timed batch window, neither PSoC~6 core has a private data cache---so every kernel read, intermediate write, and mask output during execution travels live over the single shared SRAM bus. Relating each kernel's arithmetic work per byte to shared-bus traffic directly explains three trends in our measurements:
+While loading external sensor inputs happens outside the timed batch window, neither PSoC~6 core has a private data cache---every kernel read, intermediate write, and mask output during execution hits the shared memory subsystem live. To measure this directly, we built an on-hardware memory profiler that sweeps the full $5\times 5$ kernel contention matrix, isolates shared versus private SRAM buffers, and reads Cortex-M4's hardware load/store stall counter at both 150/75\,MHz and 100/100\,MHz (Table~\ref{tab:bw}, Figure~\ref{fig:mem}).
+
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+\textbf{Kernel} & \textbf{M4 Bytes} & \textbf{Ops/Byte} & \textbf{M4 MB/s (150)} & \textbf{M0+ MB/s (75)} & \textbf{M4 MB/s (100)} & \textbf{M0+ MB/s (100)} \\
+\midrule
+FIR (64 samples, 32 taps) & 4,880 & 0.64 & 98.8 & 20.3 & 65.9 & 27.5 \\
+Threshold (256 samples) & 1,280 & 0.20 & 86.1 & 29.1 & 57.5 & 38.8 \\
+Reduce (512 bytes) & 516 & 0.99 & 25.9 & 9.4 & 17.3 & 12.5 \\
+FP32 Biquad (256 samples) & 1,536 & 1.67 & 35.7 & 0.3 & 23.8 & 0.4 \\
+Insertion Sort (64 random) & 8,448 & 0.24 & 112.1 & 45.8 & 74.8 & 61.9 \\
+\bottomrule
+\end{tabular}}
+\caption{Sustained shared-SRAM traffic in Megabytes per Second (MB/s) and arithmetic intensity (operations per byte) across all five kernels.}
+\label{tab:bw}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\input{figures/fig_mem_contention.tex}}
+\caption{Measured hardware memory-contention analysis (150/75\,MHz). \textbf{A:} Full $5\times 5$ kernel-pair slowdown matrix; \textbf{B:} Identical slowdowns whether M4 buffers sit in shared or private SRAM.}
+\label{fig:mem}
+\end{figure}
+
+Relating sustained memory bandwidth to execution time explains four physical behaviors we observed directly on silicon:
 \begin{itemize}
-  \item \textbf{Why Memory-Bound Offloading Slows M4 More (+15.4\% vs.\ +10.9\%):} Thresholding reads a 4-byte sample and writes a 1-byte output (5 bytes of shared-SRAM traffic) per single comparison, hitting the shared bus almost every loop iteration. When M0+ runs Thresholding concurrently at 150/75\,MHz, it slows M4 down by \textbf{15.4\%}, compared with \textbf{10.9\%} when M0+ runs compute-heavier 32-tap FIR filtering. That same bus bottleneck explains why M0+ nearly matches M4 on Thresholding ($1.32\times$ at equal clocks): M4's faster compute pipeline stalls waiting on shared memory.
-  \item \textbf{Higher Compute-per-Byte Captures More of the Parallel Ceiling:} Kernels that perform more arithmetic per byte written absorb contention much better. At 150/75\,MHz, 32-tap FIR (\texttt{fir\_32x64\_t32}) reaches $1.07\times$ (\textbf{97\%} of its physical ceiling), whereas 8-tap FIR (\texttt{fir\_32x64\_t8}, with four times less arithmetic per output write) peaks at $0.99\times$. In multi-stage DAGs (\texttt{dag\_12ch\_fir\_thresh}, $0.99\times$), writing intermediate filter samples out to shared SRAM and immediately reading them back for Thresholding doubles shared-memory traffic, directly motivating operator fusion in future work.
-  \item \textbf{Ways to Quantify Memory Traffic Even Further:} Our current numbers already capture the end-to-end runtime cost of contention, and three simple follow-up measurements would isolate bus traffic in finer detail: (i)~dividing exact kernel bytes read/written by measured batch time to compare sustained shared-SRAM bandwidth across workloads; (ii)~reading Cortex-M4's built-in hardware load/store stall counter solo versus alongside M0+ to count exact cycles lost waiting on shared memory; and (iii)~comparing execution with M4's buffers in private SRAM versus shared SRAM across all pairs of kernels.
+  \item \textbf{M0+ Bandwidth Drives Contention (+15.0\% vs.\ +0.8\%):} Software floating-point Biquad on M0+ spends virtually all its time emulating arithmetic rather than accessing memory ($0.3\text{--}0.4$\,MB/s), slowing M4 by only $+0.8\text{--}4.5\%$. By contrast, memory-intensive Thresholding ($29.1\text{--}38.8$\,MB/s) and Insertion Sort ($45.8\text{--}61.9$\,MB/s) hammer the memory bus almost continuously, slowing M4 FIR filtering by $+10.5\text{--}12.7\%$ at 150/75\,MHz and $+13.2\text{--}15.0\%$ at 100/100\,MHz. Conversely, M4 FP32 Biquad keeps its recursive filter state in registers ($35.7$\,MB/s) and barely suffers under any M0+ workload ($+0.8\text{--}3.1\%$).
+  \item \textbf{Hardware Stall Counters Prove 100\% Memory Arbitration Overhead:} Measuring short micro-bursts with Cortex-M4's hardware load/store stall counter confirms that every single extra clock cycle lost on M4 Thresholding ($+4$ extra cycles $= +4$ memory-stall cycles at 150/75\,MHz; $+10$ of $+10$ at 100/100\,MHz) and M4 FIR ($+27$ of $+27$ cycles at 150/75\,MHz; $+36$ of $+36$ at 100/100\,MHz under concurrent M0+ Thresholding) comes directly from load/store bus stalls.
+  \item \textbf{Shared Controller Bottleneck Explains Private vs.\ Shared A/B Parity:} Moving M4's arrays into M4's private SRAM instead of the shared runtime arena yielded virtually identical slowdowns across all five kernels (Figure~\ref{fig:mem}B; e.g., $+12.6\%$ vs.\ $+12.7\%$ on FIR with M0+ Thresholding at 150/75\,MHz, and $+13.2\%$ vs.\ $+13.2\%$ at 100/100\,MHz). Because both address regions reside behind the PSoC~6's main SRAM controller and shared bus arbiter, separating data buffers alone cannot eliminate interference---explicit contention-aware scheduling (\texttt{static\_aot}) is necessary.
+  \item \textbf{Compute-per-Byte \& Operator Fusion:} Kernels that perform more arithmetic per byte written absorb contention best: 32-tap FIR (\texttt{fir\_32x64\_t32}) reaches $1.07\times$ (\textbf{97\%} of its physical ceiling), whereas 8-tap FIR (\texttt{fir\_32x64\_t8}, with four times fewer operations per write) peaks at $0.99\times$. Similarly, pipelined DAGs (\texttt{dag\_12ch\_fir\_thresh}, $0.99\times$) write intermediate filter outputs out to shared memory and immediately read them back, motivating operator fusion in future work.
 \end{itemize}
 
 \subsection{Comparison Against the Theoretical Best Achievable}
