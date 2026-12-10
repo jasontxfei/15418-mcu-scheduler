@@ -2,3 +2,11 @@
 **/.ninja_log
 **/.ninja_lock
 **/__pycache__/
+.DS_Store
+**/.DS_Store
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
