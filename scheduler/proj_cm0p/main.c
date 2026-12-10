@@ -1,10 +1,7 @@
 /******************************************************************************
 * File Name:   main.c
 *
-* Description: CM0+ board startup followed by CPU sleep during the M4 baseline.
-*
-* Related Document: See README.md
-*
+* Description: CM0+ board startup and worker loop dispatch per APP_MODE.
 *
 *******************************************************************************
 * Copyright 2020-2024, Cypress Semiconductor Corporation (an Infineon company) or
@@ -44,48 +41,69 @@
 
 #if MCU_RUNTIME_BENCHMARK
 #include "runtime.h"
-int main(void)
-{
-    if (cybsp_init() != CY_RSLT_SUCCESS) for (;;) {}
-    if (!rt_worker_init()) for (;;) {}
-    __enable_irq();
-    Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
-    rt_worker_loop();
+
+int main(void) {
+  if (cybsp_init() != CY_RSLT_SUCCESS) {
+    for (;;) {
+    }
+  }
+  if (!RtWorkerInit()) {
+    for (;;) {
+    }
+  }
+  __enable_irq();
+  Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
+  RtWorkerLoop();
 }
 #elif MCU_GREEDY_BENCHMARK
 #include "greedy_batch.h"
-int main(void)
-{
-    if (cybsp_init() != CY_RSLT_SUCCESS) for (;;) {}
-    if (!batch_worker_init()) for (;;) {}
-    __enable_irq();
-    Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
-    batch_worker_loop();
+
+int main(void) {
+  if (cybsp_init() != CY_RSLT_SUCCESS) {
+    for (;;) {
+    }
+  }
+  if (!BatchWorkerInit()) {
+    for (;;) {
+    }
+  }
+  __enable_irq();
+  Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
+  BatchWorkerLoop();
 }
 #elif MCU_DISPATCH_BENCHMARK
 #include "job_mailbox.h"
-int main(void)
-{
-    if (cybsp_init() != CY_RSLT_SUCCESS) for (;;) {}
-    if (!job_worker_init()) for (;;) {}
-    __enable_irq();
-    Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
-    job_worker_loop();
+
+int main(void) {
+  if (cybsp_init() != CY_RSLT_SUCCESS) {
+    for (;;) {
+    }
+  }
+  if (!JobWorkerInit()) {
+    for (;;) {
+    }
+  }
+  __enable_irq();
+  Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
+  JobWorkerLoop();
 }
 #else
 volatile uint32_t baseline_m0_ready = 0U;
 volatile uint32_t baseline_m0_clock_hz = 0U;
 
-int main(void)
-{
-    if (cybsp_init() != CY_RSLT_SUCCESS) for (;;) {}
-    __enable_irq();
-    baseline_m0_clock_hz = Cy_SysClk_ClkSlowGetFrequency();
-    baseline_m0_ready = 1U;
-    __DSB();
-    Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
-    /* CPU sleep, not system deep sleep: the M4 and TCPWM must keep running. */
-    for (;;) __WFI();
+int main(void) {
+  if (cybsp_init() != CY_RSLT_SUCCESS) {
+    for (;;) {
+    }
+  }
+  __enable_irq();
+  baseline_m0_clock_hz = Cy_SysClk_ClkSlowGetFrequency();
+  baseline_m0_ready = 1U;
+  __DSB();
+  Cy_SysEnableCM4(CY_CORTEX_M4_APPL_ADDR);
+  // CPU sleep only; system deep sleep would halt M4 and shared timers.
+  for (;;) {
+    __WFI();
+  }
 }
-
 #endif
