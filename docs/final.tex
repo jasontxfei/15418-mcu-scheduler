@@ -1,8 +1,9 @@
 \documentclass[10pt]{article}
-\usepackage[margin=0.8in]{geometry}
+\usepackage[margin=0.78in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -22,10 +23,20 @@
 
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{0.45em}
+\setlength{\parskip}{0.42em}
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.12}
 \emergencystretch=1.5em
+
+\newsavebox{\algboxbuf}
+\newenvironment{algobox}[1]{%
+  \par\vspace{0.35em}\noindent%
+  \begin{lrbox}{\algboxbuf}\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}%
+  \small\textbf{#1}\par\vspace{0.25em}\scriptsize%
+}{%
+  \end{minipage}\end{lrbox}%
+  \fbox{\usebox{\algboxbuf}}\par\vspace{0.4em}%
+}
 
 \hypersetup{
   pdftitle={Workload- and Memory-Aware Scheduler for Heterogeneous Embedded MCU Cores: Final Report},
@@ -38,40 +49,42 @@
 {\LARGE \textbf{Workload- and Memory-Aware Scheduler\\for Heterogeneous Embedded MCU Cores}}\\[0.35em]
 {\large 15-418 Final Report}\\[0.45em]
 Jason Tang (\texttt{jasont2}) \quad Catherine Li (\texttt{catheri5})\\
-December 9, 2026
+December 10, 2026
 \end{center}
 
 \noindent\textbf{Project Website:} \url{https://jasontxfei.github.io/15418-mcu-scheduler/}\\
 \textbf{GitHub Repository:} \url{https://github.com/jasontxfei/15418-mcu-scheduler}
 
 \section{Summary}
-We designed, implemented, and hardware-evaluated a lightweight dual-core C task runtime and an XLA-inspired ahead-of-time (AOT) schedule compiler for the Infineon PSoC 6 microcontroller (Cortex-M4 + Cortex-M0+). Across 14 single-operation, mixed-operation, capability-constrained, mispredicted, and DAG workloads verified through 4,031 hardware batches (66,450 job executions) at both 150/75\,MHz and 100/100\,MHz, we compare six execution policies: direct sequential \texttt{m4\_only}, central-queue \texttt{greedy}, on-MCU profiled \texttt{static}, bounded deque work-stealing (\texttt{steal}), ratio/tail-guarded \texttt{cost\_aware}, and contention-aware \texttt{static\_aot}. Directly measuring shared-SRAM bus contention revealed that concurrent M0+ execution slows M4 FIR filtering by $11.0\text{--}15.4\%$, tightening the theoretical 150/75\,MHz throughput ceiling on DSP FIR to $1.10\times$. By eliminating $19\text{--}65\,\mu\text{s}$ of runtime planning overhead and placing coarse or M4-favored work using calibrated per-core and contention costs, \texttt{static\_aot} achieves the fastest parallel makespan on all 14 workloads at 150/75\,MHz (beating the strongest 150\,MHz \texttt{m4\_only} reference on 8 of 14 workloads, up to $1.07\times$ on uniform/mixed batches and $1.02\times$ on a 21-job \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG) and reaches $1.41\times$ at fixed 100/100\,MHz clocks---while under $4\times$ injected prediction errors at 100/100\,MHz, dynamic \texttt{greedy}/\texttt{steal} ($1.16\times$) decisively outperform \texttt{static\_aot} ($0.93\times$).
+We designed, implemented, and hardware-evaluated a dual-core C task runtime and an XLA-inspired ahead-of-time (AOT) schedule compiler for the Infineon PSoC 6 microcontroller (Cortex-M4 + Cortex-M0+). Across 18 single-operation, mixed-operation, capability-constrained, mispredicted, hardware-FP32, data-dependent sorting, continuous overlap-save halo FIR, and DAG workloads---verified through \textbf{5,074 hardware batches and 84,197 job executions per clock sweep} at both 150/75\,MHz and 100/100\,MHz---we compare six execution policies: direct sequential \texttt{m4\_only}, central-queue \texttt{greedy}, on-MCU profiled \texttt{static}, bounded deque work-stealing (\texttt{steal}), ratio/tail-guarded \texttt{cost\_aware}, and contention-aware \texttt{static\_aot}.
 
-\section{Background}
-Heterogeneous embedded microcontrollers pair asymmetric cores in a shared-memory system without OS scheduling or hardware cache-coherent task queues. On our target Infineon \texttt{CY8CPROTO-063-BLE} (PSoC 6) board:
+Direct hardware contention calibration shows concurrent M0+ execution slows M4 FIR filtering by $10.9\text{--}15.4\%$, tightening the physical 150/75\,MHz DSP FIR speedup ceiling to $1.10\times$. By removing $19\text{--}65\,\mu\text{s}$ of on-MCU planning cost and scheduling with per-core ratios and bus contention, \texttt{static\_aot} achieves up to $1.11\times$ speedup over the strongest 150\,MHz \texttt{m4\_only} reference on mixed FP32+Threshold ($7.5\times$ faster than \texttt{greedy}, which crashes to $0.15\times$ by landing a $111\times$-slower soft-float FP32 job on M0+), $1.10\times$ on mixed FIR, $1.05\times$ on continuous halo FIR, and $1.02\times$ on a 21-job \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG ($1.12\text{--}1.40\times$ at fixed 100/100\,MHz clocks). Conversely, under unpredictable runtime work---both $4\times$ injected cost errors (\texttt{mixed\_mispredicted}) and organic best/average/worst-case insertion sort (\texttt{sort\_data\_dep\_24x64})---dynamic \texttt{greedy} ($1.30\times$ at 150/75\,MHz) and \texttt{steal} ($1.68\times$ at 100/100\,MHz) decisively outperform blind static AOT ($1.23\times$ / $1.43\times$).
+
+\section{Background and Workload Design}
+Heterogeneous embedded microcontrollers pair asymmetric cores sharing a single SRAM bank without an OS kernel or hardware cache-coherent work queues. On our Infineon \texttt{CY8CPROTO-063-BLE} (PSoC 6):
 \begin{itemize}
-  \item \textbf{Cortex-M4 (ARMv7E-M)} runs at up to 150\,MHz with hardware single-precision floating point and \texttt{SMLADX} dual-16-bit DSP multiply-accumulate instructions, backed by 254\,KiB of private SRAM.
-  \item \textbf{Cortex-M0+ (ARMv6-M)} runs at 75\,MHz when M4 is at 150\,MHz (due to shared peripheral/clock dividers) or 100\,MHz symmetrically with M4, has no DSP or hardware 64-bit multiply, and is constrained to 32\,KiB of flash and 16\,KiB of private SRAM.
-  \item \textbf{Shared Resources:} Both cores share a single SRAM bank (with a dedicated 16\,KiB \texttt{.runtime\_shared} region at \texttt{0x08043800}), hardware Inter-Processor Communication (IPC) channels for interrupts and spinlock acquisition, and a common TCPWM0 counter for cycle-accurate cross-core timing.
+  \item \textbf{Cortex-M4 (ARMv7E-M)} runs at up to 150\,MHz with hardware single-precision FPU (\texttt{FPv4-SP-D16}) and \texttt{SMLADX} dual-16-bit DSP MAC instructions, backed by 254\,KiB private SRAM (\texttt{30,888\,B .text} compiled).
+  \item \textbf{Cortex-M0+ (ARMv6-M)} has no DSP, no hardware FPU (soft-float via libgcc), and no 64-bit multiply, and is limited to 32\,KiB flash (\texttt{23,108\,B .text} compiled) and 16\,KiB private SRAM.
+  \item \textbf{Clock Tree \& Pareto Operating Points:} Both cores divide a single root \texttt{CLK\_HF0} ($\le 150$\,MHz): $\text{M4} = \texttt{CLK\_HF0} / \text{fast\_div}$ and $\text{M0+}=\texttt{CLK\_PERI}=\texttt{CLK\_HF0}/\text{peri\_div}$ ($\le 100$\,MHz). Maxing M4 sets $\texttt{CLK\_HF0}=150$\,MHz, forcing $\text{peri\_div}=2$ and \textbf{150/75\,MHz}; maxing M0+ forces $\text{peri\_div}=1$ and \textbf{100/100\,MHz} (isolating pure ISA asymmetry at equal clocks). Any intermediate frequency in $[101, 149]$\,MHz still requires $\text{peri\_div}\ge 2$ and is strictly dominated by 150/75\,MHz on both cores.
+  \item \textbf{Shared Resources:} A fixed 16\,KiB \texttt{.runtime\_shared} SRAM region at \texttt{0x08043800}, hardware Inter-Processor Communication (IPC) channels for cross-core interrupts and spinlocks, and a shared 32-bit \texttt{TCPWM0} counter on the peripheral clock domain.
 \end{itemize}
 
-\paragraph{Operations and Workloads.}
-Rather than testing synthetic sleep loops, applications submit explicit jobs over three deterministic integer operations compiled into both firmware images:
+\paragraph{Operations and 18-Workload Evaluation Matrix.}
+Rather than artificial sleep loops, both cores execute five compiled kernels over deterministic PRNG inputs:
 \begin{enumerate}
-  \item \textbf{\texttt{FIR} (\texttt{shared/fir.\{h,c\}}):} Exact unscaled \texttt{int16\_t} $\to$ \texttt{int32\_t} convolution with runtime coefficients and up to 32 taps, using an \texttt{SMLADX} DSP kernel on M4 and a 4$\times$-unrolled portable kernel on M0+.
-  \item \textbf{\texttt{Threshold} (\texttt{shared/ops.\{h,c\}}):} Scans \texttt{int32\_t} inputs and emits a 1-byte mask (\texttt{in[n]>=thresh?1:0}) via an ARMv6-M-safe 4$\times$-unrolled \texttt{uint8\_t} kernel.
-  \item \textbf{\texttt{Reduce} (\texttt{shared/ops.\{h,c\}}):} Counts non-zero mask bytes across either a contiguous slice or all predecessor Threshold outputs (\texttt{pred\_edges[]}) for DAG fan-in joins.
+  \item \textbf{\texttt{FIR + Halo} (\texttt{shared/fir.\{h,c\}}):} Exact unscaled \texttt{int16\_t} $\to$ \texttt{int32\_t} convolution up to 32 taps, using \texttt{SMLADX} on M4 and 4$\times$-unrolled scalar C on M0+. Supports continuous cross-chunk \textbf{overlap-save halo} (\texttt{history\_len} $\in [0, \text{taps}-1]$) via signed \texttt{ptrdiff\_t} indexing into \texttt{input[-history\_len..-1]}.
+  \item \textbf{\texttt{Threshold} (\texttt{shared/ops.\{h,c\}}):} Scans \texttt{int32\_t} inputs and writes 1-byte masks (\texttt{in[n]>=thresh?1:0}) via an ARMv6-M-safe 4$\times$-unrolled \texttt{uint8\_t} kernel.
+  \item \textbf{\texttt{Reduce} (\texttt{shared/ops.\{h,c\}}):} Counts non-zero mask bytes across a contiguous slice or predecessor \texttt{Threshold} outputs (\texttt{pred\_edges[]}) without disturbing per-job guard bytes.
+  \item \textbf{\texttt{FP32 Biquad} (\texttt{shared/ops.\{h,c\}}):} 2nd-order Butterworth low-pass IIR filter in IEEE-754 \texttt{float} storing raw bit patterns to \texttt{mid\_buf}. Compiled with \texttt{-ffp-contract=off} so M4 HW FPU and M0+ soft-float produce identical bits ($111\times$ slowdown at 150/75\,MHz; $56\times$ at 100/100\,MHz).
+  \item \textbf{\texttt{Sort} (\texttt{shared/ops.\{h,c\}}):} In-place \texttt{int16\_t} $\to$ \texttt{int32\_t} ascending insertion sort exhibiting $O(N)$ to $O(N^2)$ data-dependent control-flow variance across nearly-sorted, random, and reverse-sorted chunks.
 \end{enumerate}
 
-Our 14-workload evaluation matrix spans: uniform fine/compute-heavy FIR (\texttt{fir\_32x64\_t8}, \texttt{fir\_32x64\_t32}), coarse FIR straggler tests (\texttt{fir\_4x512\_t16}, \texttt{fir\_2x1024\_t16}), tiny overhead gating (\texttt{fir\_32x1\_t8}), pure Threshold (\texttt{thresh\_16x64}, \texttt{thresh\_4x256}), mixed-size FIR (\texttt{fir\_mixed\_32\_t32}), mixed FIR+Threshold affinity (\texttt{mixed\_fir16\_thresh16}, \texttt{mixed\_fir4\_thresh8\_coarse}), M4-only capability constraints (\texttt{mixed\_m4only\_cap}), $4\times$ injected cost-estimation error (\texttt{mixed\_mispredicted}), and two dependency graphs (\texttt{dag\_12ch\_fir\_thresh}: 12 independent \texttt{FIR $\to$ Threshold} chains; \texttt{dag\_10ch\_fir\_thresh\_reduce}: 10 \texttt{FIR $\to$ Threshold} pipelines joining into one \texttt{Reduce}).
+The 18 workloads span: uniform fine and compute-heavy FIR (\texttt{fir\_32x64\_t8}, \texttt{fir\_32x64\_t32}), coarse FIR stragglers (\texttt{fir\_4x512\_t16}, \texttt{fir\_2x1024\_t16}), tiny overhead gating (\texttt{fir\_32x1\_t8}), pure Threshold (\texttt{thresh\_16x64}, \texttt{thresh\_4x256}), mixed-size FIR (\texttt{fir\_mixed\_32\_t32}), mixed FIR+Threshold affinity (\texttt{mixed\_fir16\_thresh16}, \texttt{mixed\_\-fir4\_\-thresh8\_\-coarse}), M4-only capabilities (\texttt{mixed\_\-m4only\_\-cap}), $4\times$ injected model error (\texttt{mixed\_\-mispredicted}), two DAGs (\texttt{dag\_\-12ch\_\-fir\_\-thresh}: 12$\times$ \texttt{FIR $\to$ Threshold}; \texttt{dag\_\-10ch\_\-fir\_\-thresh\_\-reduce}: 10$\times$ \texttt{FIR $\to$ Threshold} joining one \texttt{Reduce}), pure/mixed FPU asymmetry (\texttt{fp32\_\-biquad\_\-16x64}, \texttt{mixed\_\-fp32\_12\_\-thresh\_12}), organic data-dependent variance (\texttt{sort\_\-data\_\-dep\_24x64}: 12 nearly-sorted, 6 random, and 6 reverse-sorted chunks in 3 bursts whose static estimates equal the random mean), and continuous streaming (\texttt{fir\_\-halo\_\-stream\_16x128}: 2,048-sample unbroken signal across 16 overlap-save chunks). All batches preload up to 32 jobs into the bounded 16\,KiB pool, matching bursty embedded DSP pipelines (live asynchronous ISR streaming remains future work).
 
-\paragraph{Core Question.}
-Can a lightweight runtime---or an AOT compiler informed by per-core operation ratios and shared-SRAM contention---finish batches faster than running everything directly on the faster M4, and under what granularities, error regimes, or asymmetries does scheduling overhead outweigh parallelism?
+\section{Implementation Details and Scheduling Algorithms}
 
-\section{Approach}
-
-\subsection{Shared-SRAM Runtime Architecture and Memory Accounting}
-Figure~\ref{fig:arch} illustrates the hardware/software split across the host AOT compiler, both MCU cores, and the shared 16\,KiB \texttt{.runtime\_shared} region (\texttt{0x08043800}). All cross-core metadata lives inside \texttt{rt\_shared\_t} (\texttt{15,856}\,B, enforced at compile time via \texttt{\_Static\_assert}), leaving linker region sizes untouched across all four firmware build modes (\texttt{sequential}, \texttt{dispatch}, \texttt{greedy}, and \texttt{runtime}).
+\subsection{Shared-SRAM Runtime, Synchronization, and Kernel Implementation}
+Figure~\ref{fig:arch} shows the system architecture across host, both cores, and \texttt{.runtime\_shared} (\texttt{0x08043800}). Compile-time \texttt{\_Static\_assert} guarantees \texttt{sizeof(rt\_shared\_t) == 15,856 <= 16,384} bytes without modifying default linker memory maps. All benchmark reference arrays, expected outputs, and 31-trial result/trace buffers stay in M4 private \texttt{.bss} (\texttt{161,332\,B}).
 
 \begin{figure}[H]
 \centering
@@ -79,8 +92,6 @@ Figure~\ref{fig:arch} illustrates the hardware/software split across the host AO
 \caption{PSoC 6 dual-core runtime, hardware synchronization primitives, shared-SRAM layout, and XLA-inspired host AOT compilation pipeline.}
 \label{fig:arch}
 \end{figure}
-
-Table~\ref{tab:sram} separates application data buffers from scheduler metadata. Benchmark reference arrays, expected outputs, and 31-trial result/trace buffers reside solely in M4 private \texttt{.bss} (\texttt{127,436}\,B) so measurement scaffolding never inflates runtime shared-memory footprint.
 
 \begin{table}[H]
 \centering
@@ -90,45 +101,75 @@ Table~\ref{tab:sram} separates application data buffers from scheduler metadata.
 \textbf{Component} & \textbf{Bytes} & \textbf{Purpose} \\
 \midrule
 Data pools \& FIR plans & 14,080 & \texttt{fir\_in[2048]} (4,096\,B), \texttt{mid\_buf[2080]} (8,320\,B), \texttt{mask\_buf[1056]}, \texttt{reduce\_out[16]}, \texttt{plans[8]} \\
-Job descriptors (\texttt{jobs[32]}) & 1,152 & 36\,B/job: op, offsets, capability mask, \texttt{est\_ticks[2]}, state, owner, deps, trace ticks \\
-Queues, DAG \& control & 624 & \texttt{queue\_items[2][32]}, \texttt{edges[64]}, \texttt{pred\_edges[64]}, \texttt{live\_refs[32]}, \texttt{ready\_mask}, guards \\
+Job descriptors (\texttt{jobs[32]}) & 1,152 & 36\,B/job: \texttt{op}, \texttt{samples}, offsets, \texttt{param}/\texttt{aux}, \texttt{eligible\_mask}, \texttt{est\_ticks[2]}, \texttt{owner}, \texttt{claims}, deps, trace ticks \\
+Queues, DAG \& control & 624 & \texttt{queue\_items[2][32]}, \texttt{edges[64]}, \texttt{pred\_edges[64]}, \texttt{live\_refs[32]}, \texttt{ready\_mask}, \texttt{epoch}, guards \\
 \midrule
 \textbf{Total \texttt{rt\_shared\_t}} & \textbf{15,856} & \textbf{Shared \texttt{.runtime\_shared} at \texttt{0x08043800} ($\le 16,384$\,B limit)} \\
 \bottomrule
 \end{tabularx}
-\caption{Exact shared-SRAM accounting for \texttt{APP\_MODE=runtime}. Pure runtime control/queue/DAG overhead is 1,776\,B including descriptors (624\,B excluding descriptors). Compiled \texttt{aot\_schedules.h} tables occupy 1,904\,B in M4 \texttt{.rodata} flash.}
+\caption{Exact shared-SRAM accounting for \texttt{APP\_MODE=runtime}. Pure runtime metadata overhead is 1,776\,B including descriptors (624\,B excluding descriptors). Host-compiled \texttt{aot\_schedules.h} occupies 2,448\,B in M4 \texttt{.rodata} flash.}
 \label{tab:sram}
 \end{table}
 
-\paragraph{Ownership, Guards, and Buffer Lifetimes.}
-Between batches, M0+ sleeps in \texttt{\_\_WFI()}. M4 prepares immutable inputs and descriptors, updates a monotonic \texttt{epoch}, and wakes M0+ once per batch via IPC channel 8 (\texttt{7.99}\,$\mu$s at 150/75\,MHz). Each job reserves an extra 1-element poison guard directly after its slice in \texttt{mid\_buf} and \texttt{mask\_buf}; \texttt{RT\_OP\_REDUCE} reduces across \texttt{pred\_edges[]} so per-job guards stay intact. For DAG workloads, finishing a job briefly acquires IPC lock channel 9 to decrement predecessor \texttt{live\_refs[p]} and successor \texttt{remaining\_deps}, publishing newly ready jobs into \texttt{ready\_mask} (and into the local deque under \texttt{steal}). Every verified batch checks \texttt{owner <= 1}, \texttt{claims == 1}, capability compliance, \texttt{remaining\_deps == 0}, \texttt{live\_refs == 0}, and bit-exact outputs.
+\paragraph{Boot, Sleep/Wake State Machine, and Hardware IPC Locking.}
+At boot, M0+ initializes \texttt{rt\_shared} (zero-fill plus \texttt{RT\_GUARD = 0x52544D36} sentinels), configures \texttt{NvicMux2\_IRQn} on IPC interrupt line 8 for IPC Channel 8, enables interrupts, wakes M4 via \texttt{Cy\_SysEnableCM4()}, and enters an interrupt-safe sleep loop:
+\begin{center}
+\texttt{\_\_disable\_irq(); if (pending == 0) \{ \_\_DSB(); \_\_WFI(); \} \_\_enable\_irq();}
+\end{center}
+Disabling IRQs around the \texttt{pending} check closes the lost-wakeup window before \texttt{\_\_WFI()}, because ARM \texttt{\_\_WFI()} still wakes on a masked pending NVIC interrupt, which immediately fires upon \texttt{\_\_enable\_irq()}. Between batches, M4 populates immutable inputs/descriptors on private or idle shared memory, writes \texttt{rt\_shared.epoch = generation} separated by \texttt{\_\_DMB()} fences, and calls \texttt{Cy\_IPC\_Drv\_SendMsgWord(CH8, 1<<8, generation)} (\texttt{8.00}\,$\mu$s median NOOP wake at 150/75\,MHz). After finishing \texttt{rt\_run\_core(1)}, M0+ executes \texttt{\_\_DMB()}, stores \texttt{done\_epoch[1] = epoch}, and releases Channel 8. Shared-state mutations during execution acquire hardware IPC Channel 9 spinlock (\texttt{Cy\_IPC\_Drv\_LockAcquire} with a 200k-attempt deadlock timeout) bracketed by \texttt{\_\_DMB()} barriers.
 
-\subsection{Scheduling Policies and XLA-Inspired AOT Compilation}
-We evaluate six policies over the identical kernels, buffers, and verification invariants:
-\begin{enumerate}
-  \item \textbf{\texttt{m4\_only} (Strong Sequential Reference):} Direct topological loop on M4 with zero locks, zero IPC wakeup, and zero per-job state updates inside the timer.
-  \item \textbf{\texttt{greedy} (Central Ready List):} Each core acquires IPC lock channel 9, claims the lowest-index eligible ready bit in \texttt{ready\_mask}, releases the lock, and runs to completion.
-  \item \textbf{\texttt{static} (On-MCU Profiled Weighted Assignment):} Runs on M4 inside batch timing using calibrated linear cost models. Independent jobs are sorted by descending $\max(\text{est}_{M4}, \text{est}_{M0})$ (ties by ID); DAG jobs are sorted by descending upward critical-path rank (HEFT-style). Each job is assigned to the eligible core minimizing predicted finish time (charging \texttt{wake\_cost\_ticks} once on M0+'s first job and \texttt{handoff\_cost\_ticks} across DAG edges). Executes per-core lists with zero claim locks on independent batches.
-  \item \textbf{\texttt{steal} (Bounded Per-Core Deques):} Seeds ready jobs 50/50 across M4 and M0+ deques without a cost model (keeping M4-only jobs on M4). Workers pop from the front of their own deque and steal eligible jobs from the back of the peer deque under IPC lock channel 9.
-  \item \textbf{\texttt{cost\_aware} (Ratio Affinity + Tail Guard):} Precomputes 32-bit \texttt{est\_M0/est\_M4} ratios on M4, runs an $O(n)$ skip-offload gate + two-cursor simulation to fall back to a zero-lock M4 fast-path on tiny/coarse batches, and otherwise lets M4 claim highest-ratio/critical-path jobs while M0+ claims lowest-ratio (Threshold) jobs only when $\text{est}_{M0} + \text{handoff} \le \text{remaining}_{M4}$.
-  \item \textbf{\texttt{static\_aot} (XLA-Inspired AOT Contention-Aware Static Compiler):} Modeling XLA's offline \texttt{LatencyHidingScheduler}, \texttt{tools/aot\_compile.py} runs on the host using calibrated per-core costs and directly measured shared-SRAM contention slowdowns ($\alpha_{\text{fir}}, \alpha_{\text{thr}}$). For independent batches, it groups identical jobs and exhaustively solves the exact contention-aware overlap makespan; for DAGs, a discrete-event contention simulator searches valid producer-before-consumer splits. It emits \texttt{shared/aot\_schedules.h} into M4 flash, giving \texttt{0}\,$\mu$s runtime planning and zero claim locks on independent batches.
-\end{enumerate}
+\paragraph{Kernel Implementation Details.}
+\begin{itemize}
+  \item \textbf{Dual-Core FIR \& Overlap-Save Halo:} Coefficients are copied at plan init with $\sum |c_k| \le 65535$ so every partial product fits in \texttt{int32\_t}. On M4, \texttt{fir\_filter\_dsp} computes four outputs per inner loop using \texttt{\_\_SMLADX(x, c, sum)} dual-16-bit MACs and safe \texttt{memcpy} unaligned halfword loads; M0+ compiles the identical API to scalar MACs. For halo streaming (\texttt{job->param} $= h > 0$), \texttt{fir\_filter\_halo\_*} clamps startup to $\max(0, (T-1)-h)$ samples and indexes via signed \texttt{ptrdiff\_t} offsets so chunks $c \ge 1$ read \texttt{input[-31..-1]} seamlessly across core assignments.
+  \item \textbf{ARMv6-M-Safe Threshold \& Reduce:} \texttt{threshold\_fast} unrolls 4 \texttt{int32\_t} loads with byte stores (avoiding unaligned 32-bit store faults on M0+); \texttt{mask\_reduce\_count} sums non-zero flags directly across contiguous slices or \texttt{pred\_edges[]} so per-job trailing \texttt{POISON\_U8} guards remain intact.
+  \item \textbf{Bit-Exact IEEE-754 FP32 \& Sorting:} Adding \texttt{-ffp-contract=off} to both Makefiles disables M4's FMA contraction (\texttt{vfma.f32}), ensuring \texttt{fp32\_biquad\_i16\_to\_bits} matches M0+ libgcc soft-float bit-for-bit on every trial. \texttt{sort\_i16\_to\_i32} runs insertion sort without lookup tables or scratch allocations.
+  \item \textbf{Hardware Calibration \& Contention Probing:} On startup, M4 calibrates all 5 ops across 38 verified points (selecting DSP/fast kernels dynamically via \texttt{rbench\_fir\_kernel} and \texttt{rbench\_thresh\_kernel}) plus two direct contention probes (Records 30--31): M4 polls until M0+'s concurrent \texttt{jobs[8]} (\texttt{FIR}) or \texttt{jobs[2]} (\texttt{Threshold}) enters \texttt{RT\_STATE\_RUNNING} before timing its own \texttt{FIR(64, 32t)} burst.
+\end{itemize}
+
+\subsection{Scheduling Policies and Algorithms}
+All six policies share the exact same kernels, bounds validation, poison guards, and verification checks inside \texttt{scheduler/shared/runtime.c}:
+
+\begin{algobox}{Algorithm 1: Dynamic Baselines --- \texttt{greedy} \& Bounded \texttt{steal} (Central vs.\ Deques)}
+\noindent\textbf{1. \texttt{greedy}(core):} \textbf{while} true: acquire IPC lock CH9; pick lowest index $j$ with \texttt{ready\_mask[$j$]=1} eligible for \texttt{core}; \textbf{if} found: claim $j$, release CH9, \texttt{execute\_job($j$, core)}; \textbf{else}: check \texttt{claimed\_count==N} or no eligible unclaimed jobs remain, release CH9, return if done.\\[2pt]
+\textbf{2. \texttt{steal}(core):} On start, M4 places non-M0+-eligible jobs in $q[0]$ and splits M0+-eligible ready jobs 50/50 across $q[0], q[1]$. In worker loop under CH9 lock: pop first eligible $j$ from \emph{front} of $q[\texttt{core}]$; if empty, steal eligible $j$ from \emph{back} of $q[1-\texttt{core}]$ (\texttt{steals[core]++}). When a DAG job finishes in \texttt{execute\_job()}, it pushes newly ready successors onto $q[\text{target}]$ under CH9.
+\end{algobox}
+
+\begin{algobox}{Algorithm 2: On-MCU Profiled \texttt{static} (HEFT-Style EFT + Zero-Lock Independent Loop)}
+\noindent\textbf{1. Planning on M4 (\texttt{plan\_static\_assignment}):} If \texttt{has\_deps}, compute upward critical-path rank in reverse topological order: $\text{rank}[j] = \frac{1}{2}(e_{j,0}+e_{j,1}) + \max_{s\in\text{succ}(j)} \text{rank}[s]$, and sort descending by $(\text{rank}[j], -j)$; otherwise sort descending by $(\max(e_{j,0}, e_{j,1}), -j)$. Maintain $\text{avail}[0..1]=0$ and predecessor finishes: for each $j$ and eligible core $c\in\{0,1\}$:\\
+\hspace*{1em}$\text{pred\_rdy} = \max_{p\in\text{pred}(j)}\bigl(\text{finish}[p] + \mathbb{I}[\text{core}[p]\neq c]\cdot T_{\text{handoff}}\bigr)$, \quad $\text{wake}_c = \mathbb{I}[c=1 \wedge q_{\text{tail}}[1]=0]\cdot T_{\text{wake}}$,\\
+\hspace*{1em}$\text{EFT}[c] = \max(\text{avail}[c], \text{pred\_rdy}) + e_{j,c} + \text{wake}_c$.\\
+Assign $j$ to $\arg\min_c \text{EFT}[c]$; if $q_{\text{tail}}[1]=0$, set \texttt{m0\_skipped = 1} to suppress IPC wake.\\[2pt]
+\textbf{2. Execution (\texttt{run\_static\_loop}):} Iterate \texttt{queue\_items[core]}; spin on \texttt{remaining\_deps[$j$]==0} for DAGs. Independent batches run with \textbf{zero IPC locks} (DAGs lock CH9 only for dep/ref updates).
+\end{algobox}
+
+\begin{algobox}{Algorithm 3: \texttt{cost\_aware} (32-Bit Fixed-Point Affinity + Skip Gate + Live Tail Guard)}
+\noindent\textbf{1. Precomputation on M4 (\texttt{prepare\_cost\_aware}):} Avoiding slow 64-bit math on M0+, compute $r_j = \lfloor (e_{j,1} \ll 10) / \max(e_{j,0}, 1)\rfloor$ and $T_{M4} = \sum_j e_{j,0}$. Early gate: if $\min_{\text{elig}\,j}(e_{j,1}+T_{\text{wake}}) \ge T_{M4}$ or $T_{M4} \le T_{\text{wake}} + N\cdot T_{\text{claim}}/2$, set \texttt{m0\_skipped=1} (zero-lock solo M4 fast path). Otherwise sort $q[0]$ descending by $(\text{rank}[j], r_j, e_{j,0}, -j)$ (high ratio / FIR / FP32 first for M4) and $q[1]$ ascending by $r_j$ (low ratio / Threshold first for M0+). Simulate two cursors with $T_{\text{wake}}, T_{\text{claim}}$; skip M0+ if simulated makespan $\ge T_{M4}$.\\[2pt]
+\textbf{2. Execution (\texttt{run\_cost\_aware\_loop}):} Under CH9 lock, scan $q[\texttt{core}]$ for first ready eligible bit. If $\texttt{core}=1$ (M0+), evaluate tail guard: $\text{rem}_{M4} = \max(0, \text{m4\_active\_est\_end} - \text{now}) + \text{remaining\_m4\_total}$; decline claim (\texttt{m0\_declined\_tail=1}) if $e_{j,1} + T_{\text{handoff}} > \text{rem}_{M4}$.
+\end{algobox}
+
+\paragraph{Algorithm 4: Host XLA-Inspired \texttt{static\_aot}.}
+Modeling XLA's offline \texttt{LatencyHidingScheduler}, our Python compiler (\texttt{tools/aot\_compile.py}) reads calibrated JSONs and measured contention factors ($\alpha_{\text{fir}}, \alpha_{\text{thr}}, \alpha_0$). Given partitions $(S_4, S_0)$ with raw sums $B_4 = \sum_{j \in S_4} e_{j,0}$, $B_0 = \sum_{j \in S_0} e_{j,1}$, and M0+ op-weighted slowdown $\alpha_4 = \frac{W_{\text{compute}}\alpha_{\text{fir}} + W_{\text{mem}}\alpha_{\text{thr}}}{B_0}$ (compute: \texttt{FIR}, \texttt{FP32}; memory: \texttt{Threshold}, \texttt{Reduce}, \texttt{Sort}), overlap stretches $R_4 = \max(0, B_4 - T_{\text{wake}})$ and $B_0$:
+\[
+T_{\text{ov},4} = R_4 (1 + \alpha_4), \qquad T_{\text{ov},0} = B_0 (1 + \alpha_0),
+\qquad
+\widehat{M}(S_4, S_0) =
+\begin{cases}
+\max(B_4, T_{\text{wake}}) + T_{\text{ov},0}\frac{\alpha_4}{1+\alpha_4}, & T_{\text{ov},0} \le T_{\text{ov},4},\\
+T_{\text{wake}} + B_0 + T_{\text{ov},4}\frac{\alpha_0}{1+\alpha_0}, & T_{\text{ov},0} > T_{\text{ov},4}.
+\end{cases}
+\]
+For the 16 independent workloads, \texttt{aot\_compile.py} groups identical $(op, e_4, e_0, \text{elig})$ jobs and runs exact exhaustive search over counts per group; for DAGs (\texttt{wid 12, 13}), an event-driven simulator integrates remaining work at rate $1/(1+\alpha_4)$ and $1/(1+\alpha_0)$ during dual-core overlap across producer-before-consumer splits. It emits static structs into \texttt{shared/aot\_schedules.h} (\texttt{0}\,$\mu$s runtime planning, zero claim locks on independent batches).
 
 \subsection{Key Engineering Iterations and Bottlenecks Solved}
-Three hardware findings directly shaped the final system:
-\begin{itemize}
-  \item \textbf{Board Bring-Up \& Linker Sizing:} Early UART-path diagnosis required a TX/RX jumper workaround for serial debugging (subsequent measurements extract results non-intrusively via KitProg3/OpenOCD), and large-block tests required expanding M0+'s private SRAM allocation from 12\,KiB to 16\,KiB in both linker scripts.
-  \item \textbf{Eliminating Lock-Held 64-Bit Math on M0+:} Our first \texttt{cost\_aware} prototype scanned \texttt{ready\_mask} inside the IPC lock using 64-bit cross-multiplications on M0+ (which lacks hardware 64-bit multiply). M0+ held lock channel 9 for $\sim$40\,$\mu$s per claim, starving M4 and inflating \texttt{fir\_32x1\_t8} to 935\,$\mu$s ($0.00\,\mu\text{s}$ overlap!). Precomputing 32-bit ratios and sorted per-core preference lists once on M4 cut \texttt{cost\_aware} on \texttt{fir\_32x1\_t8} by $13.8\times$ down to 67.56\,$\mu$s.
-  \item \textbf{Moving Planning Offline + Modeling Bus Contention:} Trace inspection revealed on-MCU \texttt{static} spent $36.8\text{--}65.3\,\mu\text{s}$ sorting on M4 at 150\,MHz ($55\text{--}98\,\mu\text{s}$ at 100\,MHz) and ignored shared-SRAM slowdown, motivating \texttt{static\_aot} and direct hardware contention calibration.
-\end{itemize}
+Three measured hardware findings drove the runtime design: (1)~early UART bring-up required a TX/RX jumper workaround and expanding M0+ private SRAM from 12\,KiB to 16\,KiB in both linker scripts; (2)~removing lock-held 64-bit cross-multiplications on M0+ inside \texttt{cost\_aware} (replacing them with M4-precomputed 32-bit ratios and sorted lists) cut \texttt{fir\_32x1\_t8} by $13.8\times$ from 935\,$\mu$s to 67.6\,$\mu$s; and (3)~eliminating on-MCU sorting ($30\text{--}61\,\mu\text{s}$) and adding direct shared-SRAM contention awareness produced \texttt{static\_aot}.
 
 \section{Results and Quantitative Analysis}
 
 \subsection{Experimental Setup and Verification}
-All firmware was built with Arm GCC 14.2.1 (\texttt{-O2}) and measured using the common TCPWM0 counter (75\,MHz at 150/75\,MHz; 100\,MHz at 100/100\,MHz). Each clock sweep runs 5 prechecks, 32 calibration records, $14 \times 6 \times 31$ timed batches (after 3 warmups), and $14 \times 5$ separate traced batches---totaling \textbf{4,031 verified batches and 66,450 verified job executions per sweep} with zero errors (\texttt{rbench\_error == 0}, \texttt{rworker\_error == 0}) and verified DAG causal ordering (\texttt{pred.end\_tick <= succ.start\_tick}) on all traces. Host unit tests (\texttt{test\_fir.c}: 16,640 cases; \texttt{test\_ops.c}: 1,100 cases; \texttt{test\_runtime\_logic.c}: dual-pthread tests) pass under \texttt{-Wall -Wextra -Werror -fsanitize=address,undefined}.
+Firmware was compiled with Arm GCC 14.2.1 (\texttt{-O2 -ffp-contract=off}) and timed on the shared \texttt{TCPWM0} counter (75\,MHz at 150/75\,MHz; 100\,MHz at 100/100\,MHz). Each sweep runs 6 prechecks, 38 calibration points, $18 \times 6 \times 31$ timed batches (after 3 warmups), and $18 \times 5$ separate traced batches---\textbf{5,074 verified batches and 84,197 verified job executions per sweep} with \texttt{rbench\_error == 0}, intact \texttt{0x52544D36} and per-job tail poison guards, bit-exact IEEE-754 parity across M4 FPU and M0+ soft-float, and verified DAG causal order (\texttt{pred.end\_tick <= succ.start\_tick}) on all traces. Expanded host tests (\texttt{test\_fir.c}: 16,640 + 128 halo cases; \texttt{test\_ops.c}: 1,130 cases; \texttt{test\_runtime\_logic.c}: multi-pthread runs) pass under \texttt{-Wall -Wextra -Werror -fsanitize=address,undefined}.
 
 \subsection{Per-Core Calibration and Direct Shared-SRAM Contention}
-Table~\ref{tab:cal} summarizes calibrated per-job latencies using the fastest verified kernel per core (\texttt{SMLADX} DSP on M4, 4$\times$-unrolled C on M0+ FIR and Threshold) plus direct contention calibration where M4 executes \texttt{FIR(64, 32t)} while M0+ is guaranteed active in shared SRAM.
+Table~\ref{tab:cal} shows all 5 calibrated operations and the two direct contention measurements.
 
 \begin{table}[H]
 \centering
@@ -137,54 +178,62 @@ Table~\ref{tab:cal} summarizes calibrated per-job latencies using the fastest ve
 \toprule
 \textbf{Operation / Calibration Point} & \textbf{150\,M4} & \textbf{75\,M0+} & \textbf{Ratio} & \textbf{100\,M4} & \textbf{100\,M0+} & \textbf{Ratio} \\
 \midrule
-NOOP IPC wake (\texttt{wake\_us}) & --- & 7.99\,$\mu$s & --- & --- & 7.41\,$\mu$s & --- \\
-Per-claim lock/bookkeeping (\texttt{claim\_us}) & 3.35\,$\mu$s & --- & --- & 4.48\,$\mu$s & --- & --- \\
+NOOP IPC wake (\texttt{wake\_us}) & --- & 8.00\,$\mu$s & --- & --- & 7.40\,$\mu$s & --- \\
+Per-claim lock/bookkeeping (\texttt{claim\_us}) & 3.41\,$\mu$s & --- & --- & 4.55\,$\mu$s & --- & --- \\
 \midrule
-FIR (64 samples, 8 taps) & 13.77\,$\mu$s & 78.61\,$\mu$s & 5.71$\times$ & 20.65\,$\mu$s & 59.17\,$\mu$s & 2.87$\times$ \\
-FIR (64 samples, 32 taps) & 49.41\,$\mu$s & 241.25\,$\mu$s & 4.88$\times$ & 74.11\,$\mu$s & 180.14\,$\mu$s & 2.43$\times$ \\
-FIR (256 samples, 8 taps) & 50.57\,$\mu$s & 294.29\,$\mu$s & 5.82$\times$ & 75.85\,$\mu$s & 220.69\,$\mu$s & 2.91$\times$ \\
-FIR (256 samples, 32 taps) & 166.85\,$\mu$s & 966.37\,$\mu$s & 5.79$\times$ & 250.27\,$\mu$s & 724.70\,$\mu$s & 2.90$\times$ \\
-Threshold (64 samples) & 4.28\,$\mu$s & 13.96\,$\mu$s & 3.27$\times$ & 6.40\,$\mu$s & 11.11\,$\mu$s & 1.73$\times$ \\
-Threshold (256 samples) & 15.56\,$\mu$s & 39.84\,$\mu$s & 2.56$\times$ & 23.32\,$\mu$s & 30.79\,$\mu$s & 1.32$\times$ \\
-Reduce (64 bytes) & 2.92\,$\mu$s & 10.70\,$\mu$s & 3.66$\times$ & 4.37\,$\mu$s & 8.50\,$\mu$s & 1.95$\times$ \\
-Reduce (512 bytes) & 20.18\,$\mu$s & 54.35\,$\mu$s & 2.69$\times$ & 30.24\,$\mu$s & 41.23\,$\mu$s & 1.36$\times$ \\
+FIR (64 samples, 8 taps) & 13.87\,$\mu$s & 78.87\,$\mu$s & 5.69$\times$ & 20.79\,$\mu$s & 59.43\,$\mu$s & 2.86$\times$ \\
+FIR (64 samples, 32 taps) & 49.51\,$\mu$s & 241.49\,$\mu$s & 4.88$\times$ & 74.25\,$\mu$s & 180.50\,$\mu$s & 2.43$\times$ \\
+FIR (256 samples, 8 taps) & 50.67\,$\mu$s & 294.55\,$\mu$s & 5.81$\times$ & 75.99\,$\mu$s & 220.83\,$\mu$s & 2.91$\times$ \\
+FIR (256 samples, 32 taps) & 166.95\,$\mu$s & 966.61\,$\mu$s & 5.79$\times$ & 250.41\,$\mu$s & 725.06\,$\mu$s & 2.90$\times$ \\
+Threshold (64 samples) & 4.29\,$\mu$s & 14.06\,$\mu$s & 3.28$\times$ & 6.42\,$\mu$s & 11.24\,$\mu$s & 1.75$\times$ \\
+Threshold (256 samples) & 15.57\,$\mu$s & 39.95\,$\mu$s & 2.57$\times$ & 23.34\,$\mu$s & 30.92\,$\mu$s & 1.32$\times$ \\
+Reduce (64 bytes) & 2.93\,$\mu$s & 10.70\,$\mu$s & 3.65$\times$ & 4.39\,$\mu$s & 8.48\,$\mu$s & 1.93$\times$ \\
+Reduce (512 bytes) & 20.19\,$\mu$s & 54.65\,$\mu$s & 2.71$\times$ & 30.25\,$\mu$s & 41.18\,$\mu$s & 1.36$\times$ \\
+\textbf{FP32 Biquad (64 samples)} & \textbf{11.05\,$\mu$s} & \textbf{1226.33\,$\mu$s} & \textbf{111.0$\times$} & \textbf{16.56\,$\mu$s} & \textbf{932.36\,$\mu$s} & \textbf{56.3$\times$} \\
+\textbf{FP32 Biquad (256 samples)} & \textbf{43.09\,$\mu$s} & \textbf{4905.40\,$\mu$s} & \textbf{113.8$\times$} & \textbf{64.62\,$\mu$s} & \textbf{3728.31\,$\mu$s} & \textbf{57.7$\times$} \\
+\textbf{Insertion Sort (64 random)} & \textbf{82.11\,$\mu$s} & \textbf{184.28\,$\mu$s} & \textbf{2.24$\times$} & \textbf{123.16\,$\mu$s} & \textbf{136.60\,$\mu$s} & \textbf{1.11$\times$} \\
 \midrule
-Contended M4 FIR(64, 32t) w/ M0+ FIR & 54.88\,$\mu$s & --- & \textbf{+11.0\%} & 83.80\,$\mu$s & --- & \textbf{+13.0\%} \\
-Contended M4 FIR(64, 32t) w/ M0+ Threshold & 57.07\,$\mu$s & --- & \textbf{+15.4\%} & 83.23\,$\mu$s & --- & \textbf{+12.3\%} \\
+Contended M4 FIR(64, 32t) w/ M0+ FIR & 54.95\,$\mu$s & --- & \textbf{+10.9\%} & 83.85\,$\mu$s & --- & \textbf{+12.9\%} \\
+Contended M4 FIR(64, 32t) w/ M0+ Threshold & 57.18\,$\mu$s & --- & \textbf{+15.4\%} & 83.35\,$\mu$s & --- & \textbf{+12.2\%} \\
 \bottomrule
 \end{tabular}
-\caption{Calibrated per-job latencies ($\mu$s, median of 31 trials) and direct shared-SRAM bus contention slowdown.}
+\caption{Calibrated per-job latencies ($\mu$s, median of 31 trials) across all 5 ops and direct shared-SRAM bus contention.}
 \label{tab:cal}
 \end{table}
 
-On DSP-accelerated FIR, M4 is $2.4\text{--}2.9\times$ faster at equal 100\,MHz clocks and $4.9\text{--}5.8\times$ faster at 150/75\,MHz. On memory-bound Threshold and Reduce, that gap shrinks to $1.32\text{--}1.36\times$ at 100\,MHz ($2.56\text{--}2.69\times$ at 150/75\,MHz), while concurrent M0+ SRAM traffic slows M4 by $11.0\text{--}15.4\%$ (peaking at $+15.4\%$ when M0+ issues continuous Threshold byte stores).
+Asymmetry now spans \textbf{four distinct regimes}: \texttt{Sort} ($1.11\times$ at 100\,MHz), \texttt{Threshold} / \texttt{Reduce} ($1.32\text{--}1.36\times$), DSP \texttt{FIR} ($2.4\text{--}2.9\times$ at 100\,MHz; $4.9\text{--}5.8\times$ at 150/75\,MHz), and soft-float vs.\ HW-FPU \texttt{FP32 Biquad} ($56.3\text{--}57.7\times$ pure ISA; $111\text{--}114\times$ at 150/75\,MHz).
 
 \subsection{Strongest Sequential Comparison (150 MHz M4-Only vs. 150/75 MHz)}
-Table~\ref{tab:res150} and Figure~\ref{fig:sp150} report median batch times against the strongest sequential reference (\texttt{m4\_only} at 150\,MHz). \texttt{static\_aot} achieves the fastest parallel time across all 14 workloads and beats 150\,MHz \texttt{m4\_only} on 8 workloads, including \texttt{dag\_10ch\_fir\_thresh\_reduce} ($1.02\times$).
+Table~\ref{tab:res150} and Figure~\ref{fig:sp150} compare all 18 workloads at 150/75\,MHz against 150\,MHz \texttt{m4\_only}. \texttt{static\_aot} achieves up to $1.11\times$ on \texttt{mixed\_fp32\_12\_thresh\_12}, $1.10\times$ on \texttt{fir\_mixed\_32\_t32}, $1.05\times$ on \texttt{fir\_halo\_stream\_16x128}, and $1.02\times$ on \texttt{dag\_10ch\_fir\_thresh\_reduce}, while dynamic \texttt{greedy} leads on \texttt{sort\_data\_dep\_24x64} ($1.30\times$ vs.\ $1.23\times$).
 
 \begin{table}[H]
 \centering
 \scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{3.2pt}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{Workload} & \textbf{Jobs} & \textbf{M4-only} & \textbf{Greedy} & \textbf{Static} & \textbf{Steal} & \textbf{Cost-Aware} & \textbf{AOT Static} \\
 \midrule
-\texttt{fir\_32x64\_t8} & 32 & \textbf{439.95} & 536.97 (0.82$\times$) & 488.64 (0.90$\times$) & 534.68 (0.82$\times$) & 517.52 (0.85$\times$) & 443.19 (0.99$\times$) \\
-\texttt{fir\_32x64\_t32} & 32 & 1580.43 & 1568.60 (1.01$\times$) & 1541.28 (1.03$\times$) & 1569.17 (1.01$\times$) & 1583.99 (1.00$\times$) & \textbf{1474.83 (1.07$\times$)} \\
-\texttt{fir\_4x512\_t16} & 4 & \textbf{692.77} & 1077.20 (0.64$\times$) & 711.37 (0.97$\times$) & 1079.47 (0.64$\times$) & 700.85 (0.99$\times$) & 699.83 (0.99$\times$) \\
-\texttt{fir\_2x1024\_t16} & 2 & \textbf{686.36} & 2093.51 (0.33$\times$) & 700.77 (0.98$\times$) & 2095.77 (0.33$\times$) & 691.73 (0.99$\times$) & 691.01 (0.99$\times$) \\
-\texttt{fir\_32x1\_t8} & 32 & \textbf{21.83} & 141.01 (0.15$\times$) & 94.71 (0.23$\times$) & 115.93 (0.19$\times$) & 67.56 (0.32$\times$) & 57.76 (0.38$\times$) \\
-\texttt{thresh\_16x64} & 16 & \textbf{67.31} & 98.12 (0.69$\times$) & 99.37 (0.68$\times$) & 98.47 (0.68$\times$) & 106.25 (0.63$\times$) & 76.87 (0.88$\times$) \\
-\texttt{thresh\_4x256} & 4 & 62.21 & 61.16 (1.02$\times$) & 68.91 (0.90$\times$) & 64.61 (0.96$\times$) & 68.19 (0.91$\times$) & \textbf{57.95 (1.07$\times$)} \\
-\texttt{fir\_mixed\_32\_t32} & 32 & 1409.29 & 1324.61 (1.06$\times$) & 1395.39 (1.01$\times$) & 1392.79 (1.01$\times$) & 1401.61 (1.01$\times$) & \textbf{1317.11 (1.07$\times$)} \\
-\texttt{mixed\_fir16\_thresh16} & 32 & 857.52 & 869.00 (0.99$\times$) & 844.35 (1.02$\times$) & 812.49 (1.06$\times$) & 890.00 (0.96$\times$) & \textbf{800.12 (1.07$\times$)} \\
-\texttt{mixed\_fir4\_thresh8\_coarse} & 12 & 731.48 & 1014.33 (0.72$\times$) & 719.41 (1.02$\times$) & 1212.27 (0.60$\times$) & 729.09 (1.00$\times$) & \textbf{700.27 (1.04$\times$)} \\
-\texttt{mixed\_m4only\_cap} & 16 & 772.36 & 758.68 (1.02$\times$) & 766.36 (1.01$\times$) & 762.81 (1.01$\times$) & 783.84 (0.99$\times$) & \textbf{745.08 (1.04$\times$)} \\
-\texttt{mixed\_mispredicted} & 24 & 499.61 & 529.23 (0.94$\times$) & 522.09 (0.96$\times$) & 542.21 (0.92$\times$) & 546.40 (0.91$\times$) & \textbf{467.96 (1.07$\times$)} \\
-\texttt{dag\_12ch\_fir\_thresh} & 24 & \textbf{344.12} & 419.87 (0.82$\times$) & 397.73 (0.87$\times$) & 468.20 (0.73$\times$) & 457.99 (0.75$\times$) & 350.85 (0.98$\times$) \\
-\texttt{dag\_10ch\_fir\_thresh\_reduce} & 21 & 563.40 & 654.20 (0.86$\times$) & 594.56 (0.95$\times$) & 592.27 (0.95$\times$) & 667.12 (0.84$\times$) & \textbf{553.81 (1.02$\times$)} \\
+\texttt{fir\_32x64\_t8} & 32 & \textbf{442.77} & 538.99 (0.82$\times$) & 490.24 (0.90$\times$) & 538.65 (0.82$\times$) & 519.52 (0.85$\times$) & 445.39 (0.99$\times$) \\
+\texttt{fir\_32x64\_t32} & 32 & 1583.25 & 1570.61 (1.01$\times$) & 1543.35 (1.03$\times$) & 1568.53 (1.01$\times$) & 1585.72 (1.00$\times$) & \textbf{1476.51 (1.07$\times$)} \\
+\texttt{fir\_4x512\_t16} & 4 & \textbf{692.80} & 1077.23 (0.64$\times$) & 712.64 (0.97$\times$) & 1078.96 (0.64$\times$) & 701.31 (0.99$\times$) & 700.39 (0.99$\times$) \\
+\texttt{fir\_2x1024\_t16} & 2 & \textbf{686.19} & 2093.57 (0.33$\times$) & 701.92 (0.98$\times$) & 2094.87 (0.33$\times$) & 692.07 (0.99$\times$) & 691.45 (0.99$\times$) \\
+\texttt{fir\_32x1\_t8} & 32 & \textbf{24.85} & 141.93 (0.18$\times$) & 96.73 (0.26$\times$) & 118.51 (0.21$\times$) & 69.80 (0.36$\times$) & 59.43 (0.42$\times$) \\
+\texttt{thresh\_16x64} & 16 & \textbf{67.71} & 98.33 (0.69$\times$) & 98.84 (0.69$\times$) & 98.09 (0.69$\times$) & 105.55 (0.64$\times$) & 76.00 (0.89$\times$) \\
+\texttt{thresh\_4x256} & 4 & 62.29 & 60.95 (1.02$\times$) & 68.56 (0.91$\times$) & 62.84 (0.99$\times$) & 68.32 (0.91$\times$) & \textbf{57.20 (1.09$\times$)} \\
+\texttt{fir\_mixed\_32\_t32} & 32 & 1412.16 & 1326.76 (1.06$\times$) & 1397.53 (1.01$\times$) & 1393.67 (1.01$\times$) & 1405.87 (1.00$\times$) & \textbf{1280.44 (1.10$\times$)} \\
+\texttt{mixed\_fir16\_thresh16} & 32 & 859.17 & 870.20 (0.99$\times$) & 845.51 (1.02$\times$) & 811.65 (1.06$\times$) & 891.28 (0.96$\times$) & \textbf{800.63 (1.07$\times$)} \\
+\texttt{mixed\_fir4\_thresh8\_coarse} & 12 & 731.72 & 1014.13 (0.72$\times$) & 719.80 (1.02$\times$) & 1213.08 (0.60$\times$) & 730.15 (1.00$\times$) & \textbf{700.59 (1.04$\times$)} \\
+\texttt{mixed\_m4only\_cap} & 16 & 773.00 & 759.57 (1.02$\times$) & 767.43 (1.01$\times$) & 761.93 (1.01$\times$) & 784.56 (0.99$\times$) & \textbf{745.60 (1.04$\times$)} \\
+\texttt{mixed\_mispredicted} & 24 & 501.05 & 529.60 (0.95$\times$) & 523.32 (0.96$\times$) & 495.88 (1.01$\times$) & 546.83 (0.92$\times$) & \textbf{468.63 (1.07$\times$)} \\
+\texttt{dag\_12ch\_fir\_thresh} & 24 & \textbf{345.27} & 422.32 (0.82$\times$) & 396.13 (0.87$\times$) & 467.32 (0.74$\times$) & 458.97 (0.75$\times$) & 349.07 (0.99$\times$) \\
+\texttt{dag\_10ch\_fir\_thresh\_reduce} & 21 & 564.36 & 646.01 (0.87$\times$) & 595.32 (0.95$\times$) & 594.28 (0.95$\times$) & 667.49 (0.85$\times$) & \textbf{554.45 (1.02$\times$)} \\
+\midrule
+\texttt{fp32\_biquad\_16x64} & 16 & \textbf{176.43} & 1245.47 (0.14$\times$) & 219.03 (0.81$\times$) & 1247.32 (0.14$\times$) & 198.79 (0.89$\times$) & 195.87 (0.90$\times$) \\
+\texttt{mixed\_fp32\_12\_thresh\_12} & 24 & 182.95 & 1243.60 (0.15$\times$) & 200.92 (0.91$\times$) & 211.03 (0.87$\times$) & 238.77 (0.77$\times$) & \textbf{165.51 (1.11$\times$)} \\
+\texttt{sort\_data\_dep\_24x64} & 24 & 1383.32 & \textbf{1063.41 (1.30$\times$)} & 1078.13 (1.28$\times$) & 1179.19 (1.17$\times$) & 1211.96 (1.14$\times$) & 1128.23 (1.23$\times$) \\
+\texttt{fir\_halo\_stream\_16x128} & 16 & 1327.33 & 1558.03 (0.85$\times$) & 1298.01 (1.02$\times$) & 1559.89 (0.85$\times$) & 1326.04 (1.00$\times$) & \textbf{1266.72 (1.05$\times$)} \\
 \bottomrule
 \end{tabular}}
 \caption{150/75\,MHz batch medians ($\mu$s, 31 trials) and speedups vs.\ strongest sequential reference (150\,MHz \texttt{m4\_only}).}
@@ -194,36 +243,41 @@ Table~\ref{tab:res150} and Figure~\ref{fig:sp150} report median batch times agai
 \begin{figure}[H]
 \centering
 \resizebox{0.96\textwidth}{!}{\input{figures/fig_speedup_150.tex}}
-\caption{150/75\,MHz speedups across all 14 workloads relative to 150\,MHz \texttt{m4\_only}.}
+\caption{150/75\,MHz speedups across all 18 workloads relative to 150\,MHz \texttt{m4\_only}.}
 \label{fig:sp150}
 \end{figure}
 
 \subsection{Fixed-Clock Comparison (100 MHz M4-Only vs. 100/100 MHz)}
-Running both cores at 100\,MHz isolates adding a symmetric-clock worker (though none of the 100/100\,MHz runs beat 150\,MHz \texttt{m4\_only} in absolute time). As shown in Table~\ref{tab:res100} and Figure~\ref{fig:sp100}, \texttt{static\_aot} achieves up to $1.41\times$ on \texttt{thresh\_4x256} and $1.10\text{--}1.12\times$ on both DAGs, while \texttt{greedy}/\texttt{steal} win decisively on \texttt{mixed\_mispredicted} ($1.16\times$ vs.\ $0.93\times$ \texttt{static\_aot}).
+Table~\ref{tab:res100} and Figure~\ref{fig:sp100} isolate symmetric-clock execution. \texttt{static\_aot} achieves $1.40\times$ on \texttt{thresh\_4x256}, $1.25\times$ on \texttt{fir\_mixed\_32\_t32}, and $1.19\times$ on both \texttt{mixed\_fp32\_12\_thresh\_12} (vs.\ $0.25\times$ \texttt{steal} / $0.29\times$ \texttt{greedy}) and \texttt{fir\_halo\_stream\_16x128}, while \texttt{steal} wins decisively under both $4\times$ misprediction ($1.16\times$ vs.\ $0.93\times$) and organic \texttt{sort\_data\_dep\_24x64} ($1.68\times$ vs.\ $1.43\times$).
 
 \begin{table}[H]
 \centering
 \scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{3.2pt}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lrrrrrr@{}}
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 \textbf{Workload} & \textbf{M4-only 100} & \textbf{Greedy 100/100} & \textbf{Static 100/100} & \textbf{Steal 100/100} & \textbf{Cost-Aware 100/100} & \textbf{AOT Static 100/100} \\
 \midrule
-\texttt{fir\_32x64\_t8} & 659.79 & 668.74 (0.99$\times$) & 651.70 (1.01$\times$) & 668.03 (0.99$\times$) & 719.61 (0.92$\times$) & \textbf{596.46 (1.11$\times$)} \\
-\texttt{fir\_32x64\_t32} & 2370.51 & \textbf{1934.66 (1.23$\times$)} & 2031.38 (1.17$\times$) & 1936.27 (1.22$\times$) & 2000.97 (1.18$\times$) & 1976.40 (1.20$\times$) \\
-\texttt{fir\_4x512\_t16} & 1039.03 & 881.59 (1.18$\times$) & 893.33 (1.16$\times$) & 886.21 (1.17$\times$) & 891.57 (1.17$\times$) & \textbf{875.62 (1.19$\times$)} \\
-\texttt{fir\_2x1024\_t16} & \textbf{1029.41} & 1585.15 (0.65$\times$) & 1050.69 (0.98$\times$) & 1588.72 (0.65$\times$) & 1037.11 (0.99$\times$) & 1036.17 (0.99$\times$) \\
-\texttt{fir\_32x1\_t8} & \textbf{32.64} & 144.36 (0.23$\times$) & 134.08 (0.24$\times$) & 133.56 (0.24$\times$) & 149.13 (0.22$\times$) & 76.71 (0.43$\times$) \\
-\texttt{thresh\_16x64} & 100.91 & 115.17 (0.88$\times$) & 133.13 (0.76$\times$) & 118.69 (0.85$\times$) & 158.62 (0.64$\times$) & \textbf{92.90 (1.09$\times$)} \\
-\texttt{thresh\_4x256} & 93.26 & 72.66 (1.28$\times$) & 84.59 (1.10$\times$) & 76.32 (1.22$\times$) & 82.75 (1.13$\times$) & \textbf{66.08 (1.41$\times$)} \\
-\texttt{fir\_mixed\_32\_t32} & 2113.82 & 1751.15 (1.21$\times$) & 1872.05 (1.13$\times$) & 1740.58 (1.21$\times$) & 1788.16 (1.18$\times$) & \textbf{1687.83 (1.25$\times$)} \\
-\texttt{mixed\_fir16\_thresh16} & 1286.15 & 1086.94 (1.18$\times$) & 1129.41 (1.14$\times$) & 1056.39 (1.22$\times$) & 1122.22 (1.15$\times$) & \textbf{1048.02 (1.23$\times$)} \\
-\texttt{mixed\_fir4\_thresh8\_coarse} & 1097.09 & 894.73 (1.23$\times$) & 934.47 (1.17$\times$) & 930.88 (1.18$\times$) & 955.87 (1.15$\times$) & \textbf{882.10 (1.24$\times$)} \\
-\texttt{mixed\_m4only\_cap} & 1158.41 & 1121.18 (1.03$\times$) & 1133.68 (1.02$\times$) & 1130.78 (1.02$\times$) & 1157.40 (1.00$\times$) & \textbf{1102.12 (1.05$\times$)} \\
-\texttt{mixed\_mispredicted} & 749.29 & \textbf{646.19 (1.16$\times$)} & 692.70 (1.08$\times$) & 648.18 (1.16$\times$) & 766.14 (0.98$\times$) & 803.24 (0.93$\times$) \\
-\texttt{dag\_12ch\_fir\_thresh} & 516.04 & 513.75 (1.00$\times$) & 547.88 (0.94$\times$) & 585.84 (0.88$\times$) & 615.08 (0.84$\times$) & \textbf{468.83 (1.10$\times$)} \\
-\texttt{dag\_10ch\_fir\_thresh\_reduce} & 844.96 & 765.07 (1.10$\times$) & 813.95 (1.04$\times$) & 871.14 (0.97$\times$) & 891.88 (0.95$\times$) & \textbf{752.40 (1.12$\times$)} \\
+\texttt{fir\_32x64\_t8} & 664.11 & 670.99 (0.99$\times$) & 654.55 (1.01$\times$) & 669.17 (0.99$\times$) & 722.29 (0.92$\times$) & \textbf{598.83 (1.11$\times$)} \\
+\texttt{fir\_32x64\_t32} & 2374.83 & \textbf{1936.03 (1.23$\times$)} & 2034.42 (1.17$\times$) & 1938.35 (1.23$\times$) & 2003.33 (1.19$\times$) & 1979.01 (1.20$\times$) \\
+\texttt{fir\_4x512\_t16} & 1039.15 & 882.46 (1.18$\times$) & 893.74 (1.16$\times$) & 884.45 (1.17$\times$) & 892.82 (1.16$\times$) & \textbf{875.78 (1.19$\times$)} \\
+\texttt{fir\_2x1024\_t16} & \textbf{1029.23} & 1585.89 (0.65$\times$) & 1052.10 (0.98$\times$) & 1587.31 (0.65$\times$) & 1037.55 (0.99$\times$) & 1036.75 (0.99$\times$) \\
+\texttt{fir\_32x1\_t8} & \textbf{37.23} & 146.74 (0.25$\times$) & 136.68 (0.27$\times$) & 136.23 (0.27$\times$) & 151.83 (0.25$\times$) & 79.24 (0.47$\times$) \\
+\texttt{thresh\_16x64} & 101.51 & 115.93 (0.88$\times$) & 132.76 (0.76$\times$) & 116.57 (0.87$\times$) & 157.72 (0.64$\times$) & \textbf{98.56 (1.03$\times$)} \\
+\texttt{thresh\_4x256} & 93.38 & 72.57 (1.29$\times$) & 84.71 (1.10$\times$) & 74.54 (1.25$\times$) & 81.90 (1.14$\times$) & \textbf{66.66 (1.40$\times$)} \\
+\texttt{fir\_mixed\_32\_t32} & 2118.19 & 1729.08 (1.23$\times$) & 1863.86 (1.14$\times$) & 1740.30 (1.22$\times$) & 1788.73 (1.18$\times$) & \textbf{1690.22 (1.25$\times$)} \\
+\texttt{mixed\_fir16\_thresh16} & 1288.71 & 1088.58 (1.18$\times$) & 1130.17 (1.14$\times$) & 1055.89 (1.22$\times$) & 1119.69 (1.15$\times$) & \textbf{1048.85 (1.23$\times$)} \\
+\texttt{mixed\_fir4\_thresh8\_coarse} & 1097.53 & 894.93 (1.23$\times$) & 934.53 (1.17$\times$) & 930.32 (1.18$\times$) & 956.82 (1.15$\times$) & \textbf{882.56 (1.24$\times$)} \\
+\texttt{mixed\_m4only\_cap} & 1159.45 & 1122.26 (1.03$\times$) & 1135.10 (1.02$\times$) & 1130.21 (1.03$\times$) & 1158.47 (1.00$\times$) & \textbf{1103.09 (1.05$\times$)} \\
+\texttt{mixed\_mispredicted} & 751.53 & \textbf{647.27 (1.16$\times$)} & 693.87 (1.08$\times$) & 649.61 (1.16$\times$) & 767.81 (0.98$\times$) & 805.19 (0.93$\times$) \\
+\texttt{dag\_12ch\_fir\_thresh} & 517.84 & 515.33 (1.00$\times$) & 547.36 (0.95$\times$) & 585.01 (0.89$\times$) & 617.62 (0.84$\times$) & \textbf{470.41 (1.10$\times$)} \\
+\texttt{dag\_10ch\_fir\_thresh\_reduce} & 846.49 & 765.86 (1.11$\times$) & 814.30 (1.04$\times$) & 869.25 (0.97$\times$) & 890.10 (0.95$\times$) & \textbf{753.19 (1.12$\times$)} \\
+\midrule
+\texttt{fp32\_biquad\_16x64} & \textbf{264.59} & 951.64 (0.28$\times$) & 327.97 (0.81$\times$) & 956.70 (0.28$\times$) & 297.88 (0.89$\times$) & 293.64 (0.90$\times$) \\
+\texttt{mixed\_fp32\_12\_thresh\_12} & 274.36 & 952.72 (0.29$\times$) & 276.27 (0.99$\times$) & 1112.87 (0.25$\times$) & 317.80 (0.86$\times$) & \textbf{231.26 (1.19$\times$)} \\
+\texttt{sort\_data\_dep\_24x64} & 2074.93 & 1279.68 (1.62$\times$) & 1286.07 (1.61$\times$) & \textbf{1234.53 (1.68$\times$)} & 1359.83 (1.53$\times$) & 1453.67 (1.43$\times$) \\
+\texttt{fir\_halo\_stream\_16x128} & 1990.95 & 1942.46 (1.02$\times$) & 1720.54 (1.16$\times$) & 1946.63 (1.02$\times$) & 1752.21 (1.14$\times$) & \textbf{1676.39 (1.19$\times$)} \\
 \bottomrule
 \end{tabular}}
 \caption{100/100\,MHz batch medians ($\mu$s, 31 trials) and fixed-clock speedups vs.\ 100\,MHz \texttt{m4\_only}.}
@@ -237,51 +291,51 @@ Running both cores at 100\,MHz isolates adding a symmetric-clock worker (though 
 \label{fig:sp100}
 \end{figure}
 
-\subsection{Execution Timelines, Overheads, and Theoretical Ceiling}
-Figure~\ref{fig:tl} renders exact TCPWM0 trace timelines from hardware, and Table~\ref{tab:ovh} breaks down planning cost, lock acquisitions, steals, and overlap on three representative workloads at 150/75\,MHz.
+\subsection{Timelines, Overheads, New Regimes, and Contention Ceiling}
+Figure~\ref{fig:tl} visualizes exact \texttt{TCPWM0} hardware traces across extreme FPU asymmetry, dynamic vs.\ static sorting under data-dependent variance, and DAG fan-in overlap, while Table~\ref{tab:ovh} quantifies planning, lock, steal, and core busy/overlap breakdowns.
 
 \begin{figure}[H]
 \centering
 \resizebox{0.98\textwidth}{!}{\input{figures/fig_timelines.tex}}
-\caption{Exact PSoC 6 hardware execution timelines (150/75\,MHz). Panel A contrasts \texttt{greedy}'s M0+ FIR straggler against \texttt{static\_aot}'s affinity split; Panel B shows \texttt{static\_aot} overlapping the 21-job \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG.}
+\caption{Exact PSoC 6 hardware execution timelines. \textbf{A:} Extreme FPU asymmetry (\texttt{mixed\_fp32\_12\_thresh\_12}, 150/75\,MHz); \textbf{B:} Data-dependent insertion sort variance (\texttt{sort\_data\_dep\_24x64}, 100/100\,MHz); \textbf{C:} 21-job \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG (150/75\,MHz).}
 \label{fig:tl}
 \end{figure}
 
 \begin{table}[H]
 \centering
 \scriptsize
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{3.2pt}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}llrrrrrrr@{}}
 \toprule
-\textbf{Workload (150/75\,MHz)} & \textbf{Policy} & \textbf{Med.\ ($\mu$s)} & \textbf{Plan ($\mu$s)} & \textbf{Split M4/M0+} & \textbf{Locks (31 tr.)} & \textbf{Steals} & \textbf{Busy M4/M0+} & \textbf{Overlap ($\mu$s)} \\
+\textbf{Workload \& Clock} & \textbf{Policy} & \textbf{Med.\ ($\mu$s)} & \textbf{Plan ($\mu$s)} & \textbf{Split M4/M0+} & \textbf{Locks (31 tr.)} & \textbf{Steals} & \textbf{Busy M4/M0+} & \textbf{Overlap ($\mu$s)} \\
 \midrule
-\texttt{fir\_32x64\_t32} & \texttt{greedy} & 1568.60 & 0.00 & 26 / 6 & 837 / 217 & 0 / 0 & 1406.9 / 1509.2 & 1366.7 \\
- & \texttt{static} & 1541.28 & 36.76 & 28 / 4 & 0 / 0 & 0 / 0 & 1475.3 / 1011.8 & 997.3 \\
- & \texttt{static\_aot} & \textbf{1474.83} & 0.00 & 27 / 5 & 0 / 0 & 0 / 0 & 1446.2 / 1264.8 & 1246.7 \\
+\texttt{fir\_32x64\_t32} (150/75) & \texttt{greedy} & 1570.61 & 0.00 & 26 / 6 & 837 / 217 & 0 / 0 & 1408.0 / 1511.3 & 1368.1 \\
+ & \texttt{static} & 1543.35 & 37.00 & 28 / 4 & 0 / 0 & 0 / 0 & 1477.5 / 1013.1 & 998.5 \\
+ & \texttt{static\_aot} & \textbf{1476.51} & 0.00 & 27 / 5 & 0 / 0 & 0 / 0 & 1448.1 / 1266.2 & 1247.7 \\
 \midrule
-\texttt{mixed\_fir4\_thresh8\_coarse} & \texttt{greedy} & 1014.33 & 0.00 & 11 / 1 & 372 / 62 & 0 / 0 & 620.6 / 996.8 & 616.6 \\
- & \texttt{steal} & 1212.27 & 3.72 & 3 / 9 & 124 / 310 & 0 / 93 & 555.2 / 1152.0 & 509.3 \\
- & \texttt{static\_aot} & \textbf{700.27} & 0.00 & 4 / 8 & 0 / 0 & 0 / 0 & 690.7 / 169.2 & 168.9 \\
+\texttt{mixed\_fp32\_12\_thresh\_12} (150/75) & \texttt{greedy} & 1243.60 & 0.00 & 23 / 1 & 744 / 62 & 0 / 0 & 180.7 / 1221.5 & 176.8 \\
+ & \texttt{steal} & 211.03 & 6.71 & 12 / 12 & 403 / 403 & 0 / 0 & 138.6 / 135.0 & 111.0 \\
+ & \texttt{static\_aot} & \textbf{165.51} & 0.00 & 14 / 10 & 0 / 0 & 0 / 0 & 147.6 / 112.7 & 105.1 \\
 \midrule
-\texttt{dag\_10ch\_fir\_thresh\_reduce} & \texttt{greedy} & 654.20 & 0.00 & 17 / 4 & 1085 / 310 & 0 / 0 & 475.9 / 585.4 & 452.8 \\
- & \texttt{static} & 594.56 & 40.53 & 11 / 10 & 341 / 310 & 0 / 0 & 519.2 / 359.0 & 344.4 \\
- & \texttt{static\_aot} & \textbf{553.81} & 0.00 & 11 / 10 & 341 / 310 & 0 / 0 & 518.9 / 359.0 & 344.7 \\
+\texttt{sort\_data\_dep\_24x64} (100/100) & \texttt{steal} & \textbf{1234.53} & 9.97 & 10 / 14 & 341 / 465 & 0 / 62 & 1149.5 / 1154.7 & 1093.9 \\
+ & \texttt{static\_aot} & 1453.67 & 0.00 & 12 / 12 & 0 / 0 & 0 / 0 & 896.8 / 1422.1 & 880.8 \\
+\midrule
+\texttt{dag\_10ch\_fir\_thresh\_reduce} (150/75) & \texttt{greedy} & 646.01 & 0.00 & 17 / 4 & 1085 / 279 & 0 / 0 & 477.1 / 586.5 & 453.8 \\
+ & \texttt{static} & 595.32 & 40.59 & 11 / 10 & 341 / 310 & 0 / 0 & 519.7 / 360.1 & 345.1 \\
+ & \texttt{static\_aot} & \textbf{554.45} & 0.00 & 11 / 10 & 341 / 310 & 0 / 0 & 519.7 / 360.2 & 345.2 \\
 \bottomrule
 \end{tabular}}
-\caption{Planning overhead, lock acquisitions, steals, and traced core busy/overlap times ($\mu$s) at 150/75\,MHz.}
+\caption{Planning overhead, lock acquisitions, steals, and traced core busy/overlap times ($\mu$s).}
 \label{tab:ovh}
 \end{table}
 
-\paragraph{Offline Exact Additive-Model Check.}
-For the 12 independent workloads at 150/75\,MHz, offline exact enumeration (\texttt{exact\_additive\_optimum}) matched on-MCU \texttt{static}'s additive-model makespan \textbf{1.0000$\times$} on 10 of 12 cases, $1.0068\times$ on \texttt{fir\_mixed\_32\_t32}, and $1.0588\times$ on \texttt{mixed\_mispredicted}.
-
-\paragraph{Contention-Adjusted Speedup Ceiling.}
-With M0+/M4 speed ratio $R = T_{\text{M0+}}/T_{\text{M4}}$, measured M4 bus-contention slowdown $\alpha_4$ ($11.0\text{--}15.4\%$), and M0+ slowdown $\alpha_0$ ($\sim 4\%$), the theoretical heterogeneous throughput ceiling is:
+\paragraph{Offline Exact Check \& Contention-Adjusted Ceiling.}
+For the 16 independent workloads at 150/75\,MHz, offline exact enumeration (\texttt{exact\_additive\_optimum}) matched on-MCU \texttt{static}'s model makespan \textbf{1.0000$\times$} on 14 of 16 cases ($1.0073\times$ on \texttt{fir\_mixed\_32\_t32} and $1.0584\times$ on \texttt{mixed\_mispredicted}). With M0+/M4 ratio $R = T_{\text{M0+}}/T_{\text{M4}}$, measured M4 contention $\alpha_4$ ($10.9\text{--}15.4\%$), and M0+ slowdown $\alpha_0$ ($\sim 4\%$), the theoretical throughput ceiling is:
 \begin{equation}
   S_{\max} = \frac{1}{1 + \alpha_4} + \frac{1}{R(1 + \alpha_0)}
 \end{equation}
-As Table~\ref{tab:ceil} shows, 150/75\,MHz \texttt{static\_aot} captures $\sim$97\% of the physical ceiling on \texttt{fir\_32x64\_t32} ($1.07\times$ vs.\ $1.10\times$), explaining why speedups on 150/75\,MHz DSP FIR are naturally bounded near $1.07\times$.
+As Table~\ref{tab:ceil} shows, 150/75\,MHz \texttt{static\_aot} captures $\sim$97\% of $S_{\max}$ on \texttt{fir\_32x64\_t32} ($1.07\times$ vs.\ $1.10\times$).
 
 \begin{table}[H]
 \centering
@@ -291,20 +345,22 @@ As Table~\ref{tab:ceil} shows, 150/75\,MHz \texttt{static\_aot} captures $\sim$9
 \textbf{Workload \& Clock} & \textbf{Ratio $R$} & \textbf{Ideal ($1 + 1/R$)} & \textbf{Contention Ceiling ($S_{\max}$)} & \textbf{Measured \texttt{static\_aot}} \\
 \midrule
 \texttt{fir\_32x64\_t32} (150/75\,MHz) & 4.88$\times$ & 1.20$\times$ & 1.10$\times$ & \textbf{1.07$\times$} ($\sim$97\% of ceiling) \\
-\texttt{fir\_32x64\_t8} (150/75\,MHz) & 5.71$\times$ & 1.18$\times$ & 1.07$\times$ & 0.99$\times$ (dispatch eats margin) \\
-\texttt{thresh\_4x256} (100/100\,MHz) & 1.32$\times$ & 1.76$\times$ & 1.62$\times$ & \textbf{1.41$\times$} (w/ 7.41\,$\mu$s wake) \\
-\texttt{fir\_32x64\_t32} (100/100\,MHz) & 2.43$\times$ & 1.41$\times$ & 1.28$\times$ & 1.20$\times$ (\texttt{greedy}: 1.23$\times$) \\
+\texttt{fir\_32x64\_t8} (150/75\,MHz) & 5.69$\times$ & 1.18$\times$ & 1.07$\times$ & 0.99$\times$ (dispatch eats margin) \\
+\texttt{thresh\_4x256} (100/100\,MHz) & 1.32$\times$ & 1.76$\times$ & 1.62$\times$ & \textbf{1.40$\times$} (w/ 7.40\,$\mu$s wake) \\
+\texttt{fir\_32x64\_t32} (100/100\,MHz) & 2.43$\times$ & 1.41$\times$ & 1.28$\times$ & 1.20$\times$ (\texttt{greedy}: \textbf{1.23$\times$}) \\
 \bottomrule
 \end{tabular}
 \caption{Contention-adjusted theoretical ceiling vs.\ measured speedup.}
 \label{tab:ceil}
 \end{table}
 
-\paragraph{Failure Modes and Tradeoffs.}
-(1)~\emph{Coarse stragglers:} \texttt{greedy} and \texttt{steal} crash to $0.33\times$ on \texttt{fir\_2x1024\_t16} ($2094\,\mu\text{s}$) and $0.60\text{--}0.72\times$ on \texttt{mixed\_fir4\_thresh8\_coarse}, whereas \texttt{static}, \texttt{cost\_aware}, and \texttt{static\_aot} hold $0.98\text{--}1.04\times$. (2)~\emph{Mispredicted costs (\texttt{mixed\_mispredicted}):} Scaling both \texttt{est\_M4} and \texttt{est\_M0} equally preserved affinity; at 150\,MHz the perturbed split balanced by luck ($449$ vs.\ $398\,\mu\text{s}$, $1.07\times$), but at 100\,MHz the $4\times$ underestimate overloaded M0+ ($767$ vs.\ $474\,\mu\text{s}$), dropping \texttt{static\_aot} to $0.93\times$ while dynamic \texttt{greedy}/\texttt{steal} hit $1.16\times$. (3)~\emph{Extrapolation on tiny jobs (\texttt{fir\_32x1\_t8}):} Our linear FIR model fitted at $S \in \{64, 256\}$ extrapolated $S=1$ as $1.69\,\mu\text{s}$/job instead of $0.68\,\mu\text{s}$/job, causing \texttt{static\_aot} to offload 5 jobs ($57.76\,\mu\text{s}$) rather than skipping M0+.
+\paragraph{Key Takeaways Across Regimes (Including Negative Results).}
+(1)~\emph{Extreme FPU Asymmetry (\texttt{fp32\_\-biquad\_\-16x64}, \texttt{mixed\_\-fp32\_12\_\-thresh\_12}):} Even one M0+ soft-float FP32 job ($1226\,\mu\text{s}$) ruins \texttt{greedy}/\texttt{steal} ($0.14\text{--}0.29\times$). With zero hard capability masks (\texttt{RT\_CORE\_ANY}), \texttt{static\_aot} keeps all FP32 work on M4 and offloads only Threshold to M0+ (\textbf{1.11$\times$} at 150\,MHz, \textbf{1.19$\times$} at 100\,MHz). On pure FP32, \texttt{static}, \texttt{cost\_aware}, and \texttt{static\_aot} all skip M0+ ($0.81\text{--}0.90\times$ vs.\ zero-lock M4-only).
+(2)~\emph{Data-Dependent Variance (\texttt{sort\_data\_dep\_24x64}):} When runtime depends organically on input order ($O(N)$ vs.\ $O(N^2)$), AOT's static mean estimate leaves a $525\,\mu\text{s}$ M0+ tail at 100\,MHz ($896.8$ vs.\ $1422.1\,\mu\text{s}$, $1.43\times$), whereas \texttt{steal} balances cores within $5\,\mu\text{s}$ ($1149.5$ vs.\ $1154.7\,\mu\text{s}$, \textbf{1.68$\times$}); at 150/75\,MHz, \texttt{greedy} wins (\textbf{1.30$\times$}).
+(3)~\emph{Coarse \& Tiny FIR Limits:} \texttt{greedy}/\texttt{steal} hit $0.33\times$ on \texttt{fir\_2x1024\_t16}; \texttt{fir\_32x1\_t8} misses skip-offload because the $S\in\{64,256\}$ linear fit over-predicts $S=1$. Continuous halo streaming (\texttt{fir\_halo\_stream\_16x128}) splits cleanly with zero accuracy loss (\textbf{1.05$\times$} at 150\,MHz, \textbf{1.19$\times$} at 100\,MHz).
 
 \section{Future Work}
-Three XLA/HLO-inspired compiler extensions follow directly from our measured bottlenecks: (1)~\textbf{Operator Fusion} (\texttt{FIR + Threshold}) to eliminate intermediate \texttt{mid\_buf} SRAM round-trips and DAG unlock locks on \texttt{dag\_12ch\_fir\_thresh}; (2)~\textbf{Asymmetric Halo Tiling} to split coarse \texttt{fir\_2x1024\_t16} blocks $\sim$85\%/15\% across M4/M0+ in shared SRAM; and (3)~\textbf{Liveness-Based \texttt{BufferAssignment}} to reuse intermediate SRAM slots across larger DAGs, plus wider hardware heterogeneity via FP32 (hardware FPU vs.\ soft-float) and async DMA/SPI channels.
+Three XLA/HLO-inspired extensions remain directly ahead: (1)~\textbf{Operator Fusion} (\texttt{FIR + Threshold}) to eliminate \texttt{mid\_buf} SRAM round-trips and DAG unlock locks on \texttt{dag\_12ch\_fir\_thresh}; (2)~\textbf{Liveness-Based \texttt{BufferAssignment}} to reuse shared SRAM slots across deeper pipelines; and (3)~\textbf{Async DMA \& Streaming ISR Queues} to test live producer-consumer arrival jitter and overlap CPU compute with peripheral transfers.
 
 \section{References}
 \begin{enumerate}
@@ -316,6 +372,6 @@ Three XLA/HLO-inspired compiler extensions follow directly from our measured bot
 \end{enumerate}
 
 \section{Work Distribution}
-Both team members collaborated on architecture design, experimental methodology, and report writing. \textbf{Catherine Li} led initial dual-core PSoC 6 hardware bring-up, UART/serial debugging, initial per-core FIR profiling, M0+ 16\,KiB SRAM linker expansion, and milestone evaluation. \textbf{Jason Tang} implemented the general FIR kernels and sequential reference, single-slot IPC dispatch, naive greedy baseline, multi-operation Threshold/Reduce kernels, unified five-policy runtime + DAG/refcount engine, host AOT contention-aware compiler, automated KitProg3 measurement scripts, and final report figures.
+Both team members collaborated on architecture design, experimental methodology, and report writing. \textbf{Catherine Li} led initial dual-core PSoC 6 hardware bring-up, UART/serial debugging, initial per-core FIR profiling, M0+ 16\,KiB SRAM linker expansion, and milestone evaluation. \textbf{Jason Tang} implemented the FIR, halo, Threshold, Reduce, FP32, and Sort kernels, unified runtime + DAG/refcount engine, host AOT contention-aware compiler, automated KitProg3 sweeps, host/hardware verification, and final figures.
 
 \end{document}

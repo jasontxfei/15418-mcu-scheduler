@@ -1,97 +1,190 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 355" width="820" height="355" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
-  <rect x="0" y="0" width="820" height="355" fill="#ffffff"/>
-  <text x="455.0" y="20" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Hardware Execution Timelines at 150/75 MHz (Exact TCPWM0 Traces)</text>
-  <rect x="285" y="30" width="12" height="10" rx="2" fill="#2563eb"/>
-  <text x="301" y="39" font-size="10" fill="#1e293b">FIR</text>
-  <rect x="380" y="30" width="12" height="10" rx="2" fill="#0d9488"/>
-  <text x="396" y="39" font-size="10" fill="#1e293b">Threshold</text>
-  <rect x="475" y="30" width="12" height="10" rx="2" fill="#d97706"/>
-  <text x="491" y="39" font-size="10" fill="#1e293b">Reduce</text>
-  <text x="115" y="60" font-size="11" font-weight="700" fill="#0f172a">A. Coarse Mixed Batch (4 FIR + 8 Threshold): Greedy Straggler vs. Contention-Aware AOT</text>
-  <line x1="115.0" y1="68" x2="115.0" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="115.0" y="191" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
-  <line x1="244.5" y1="68" x2="244.5" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="244.5" y="191" text-anchor="middle" font-size="9.5" fill="#475569">200 us</text>
-  <line x1="374.0" y1="68" x2="374.0" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="374.0" y="191" text-anchor="middle" font-size="9.5" fill="#475569">400 us</text>
-  <line x1="503.6" y1="68" x2="503.6" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="503.6" y="191" text-anchor="middle" font-size="9.5" fill="#475569">600 us</text>
-  <line x1="633.1" y1="68" x2="633.1" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="633.1" y="191" text-anchor="middle" font-size="9.5" fill="#475569">800 us</text>
-  <line x1="762.6" y1="68" x2="762.6" y2="178" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="762.6" y="191" text-anchor="middle" font-size="9.5" fill="#475569">1000 us</text>
-  <text x="107" y="86" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Greedy M4</text>
-  <line x1="115" y1="81" x2="795" y2="81" stroke="#f1f5f9" stroke-width="1"/>
-  <rect x="120.6" y="72" width="119.1" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="241.1" y="72" width="118.8" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="361.3" y="72" width="118.8" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="481.5" y="72" width="5.5" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="488.5" y="72" width="5.8" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="495.7" y="72" width="5.6" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="502.9" y="72" width="5.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="510.2" y="72" width="5.4" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="517.2" y="72" width="5.8" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="524.6" y="72" width="5.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="532.0" y="72" width="5.8" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="107" y="110" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Greedy M0+</text>
-  <line x1="115" y1="105" x2="795" y2="105" stroke="#f1f5f9" stroke-width="1"/>
-  <rect x="123.2" y="96" width="645.5" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="107" y="142" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M4</text>
-  <line x1="115" y1="137" x2="795" y2="137" stroke="#f1f5f9" stroke-width="1"/>
-  <rect x="119.5" y="128" width="122.4" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="242.6" y="128" width="108.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="351.4" y="128" width="108.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="460.1" y="128" width="108.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="107" y="166" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M0+</text>
-  <line x1="115" y1="161" x2="795" y2="161" stroke="#f1f5f9" stroke-width="1"/>
-  <rect x="121.8" y="152" width="13.6" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="136.9" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="152.1" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="167.4" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="182.6" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="197.9" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="213.1" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="228.4" y="152" width="13.7" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="776.4" y="110" font-size="9.5" font-weight="700" fill="#b91c1c">1015.1 us (straggler)</text>
-  <text x="573.1" y="142" font-size="9.5" font-weight="700" fill="#1e40af">701.2 us (1.04x)</text>
-  <text x="115" y="224" font-size="11" font-weight="700" fill="#0f172a">B. Pipeline DAG (10x FIR -&gt; Threshold -&gt; Reduce): AOT Static (553.8 us med, 1.02x vs. M4-only)</text>
-  <line x1="115.0" y1="234" x2="115.0" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="115.0" y="306" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
-  <line x1="224.7" y1="234" x2="224.7" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="224.7" y="306" text-anchor="middle" font-size="9.5" fill="#475569">100 us</text>
-  <line x1="334.4" y1="234" x2="334.4" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="334.4" y="306" text-anchor="middle" font-size="9.5" fill="#475569">200 us</text>
-  <line x1="444.0" y1="234" x2="444.0" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="444.0" y="306" text-anchor="middle" font-size="9.5" fill="#475569">300 us</text>
-  <line x1="553.7" y1="234" x2="553.7" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="553.7" y="306" text-anchor="middle" font-size="9.5" fill="#475569">400 us</text>
-  <line x1="663.4" y1="234" x2="663.4" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="663.4" y="306" text-anchor="middle" font-size="9.5" fill="#475569">500 us</text>
-  <line x1="773.1" y1="234" x2="773.1" y2="292" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="773.1" y="306" text-anchor="middle" font-size="9.5" fill="#475569">600 us</text>
-  <text x="107" y="252" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">DAG AOT M4</text>
-  <rect x="126.2" y="238" width="59.6" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="189.0" y="238" width="59.2" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="250.8" y="238" width="59.5" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="312.9" y="238" width="59.6" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="375.0" y="238" width="59.7" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="437.2" y="238" width="60.0" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="499.8" y="238" width="59.9" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="562.2" y="238" width="59.1" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="623.9" y="238" width="56.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="682.5" y="238" width="5.3" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="690.4" y="238" width="31.0" height="18" rx="2" fill="#d97706" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="107" y="278" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">DAG AOT M0+</text>
-  <rect x="130.2" y="264" width="277.1" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="414.5" y="264" width="13.2" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="434.9" y="264" width="12.8" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="455.0" y="264" width="12.9" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="475.2" y="264" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="495.5" y="264" width="12.9" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="515.6" y="264" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="535.9" y="264" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="562.3" y="264" width="12.9" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <rect x="624.0" y="264" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
-  <text x="729.1" y="252" font-size="9.5" font-weight="700" fill="#1e40af">556.3 us (Reduce join)</text>
-  <text x="455.0" y="335" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">Elapsed Time from Batch Start (microseconds)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 505" width="820" height="505" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect x="0" y="0" width="820" height="505" fill="#ffffff"/>
+  <text x="455.0" y="20" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">Hardware Execution Timelines (Exact TCPWM0 Traces)</text>
+  <rect x="170" y="30" width="12" height="10" rx="2" fill="#2563eb"/>
+  <text x="186" y="39" font-size="10" fill="#1e293b">FIR</text>
+  <rect x="285" y="30" width="12" height="10" rx="2" fill="#0d9488"/>
+  <text x="301" y="39" font-size="10" fill="#1e293b">Threshold</text>
+  <rect x="400" y="30" width="12" height="10" rx="2" fill="#d97706"/>
+  <text x="416" y="39" font-size="10" fill="#1e293b">Reduce</text>
+  <rect x="515" y="30" width="12" height="10" rx="2" fill="#7c3aed"/>
+  <text x="531" y="39" font-size="10" fill="#1e293b">FP32 Biquad</text>
+  <rect x="630" y="30" width="12" height="10" rx="2" fill="#dc2626"/>
+  <text x="646" y="39" font-size="10" fill="#1e293b">Sort</text>
+  <text x="115" y="60" font-size="11" font-weight="700" fill="#0f172a">A. Extreme FPU Asymmetry (12 FP32 + 12 Threshold @ 150/75 MHz): Greedy vs. Affinity AOT</text>
+  <line x1="115.0" y1="68" x2="115.0" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="115.0" y="180" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
+  <line x1="240.9" y1="68" x2="240.9" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="240.9" y="180" text-anchor="middle" font-size="9.5" fill="#475569">250 us</text>
+  <line x1="366.9" y1="68" x2="366.9" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="366.9" y="180" text-anchor="middle" font-size="9.5" fill="#475569">500 us</text>
+  <line x1="492.8" y1="68" x2="492.8" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="492.8" y="180" text-anchor="middle" font-size="9.5" fill="#475569">750 us</text>
+  <line x1="618.7" y1="68" x2="618.7" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="618.7" y="180" text-anchor="middle" font-size="9.5" fill="#475569">1000 us</text>
+  <line x1="744.6" y1="68" x2="744.6" y2="168" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="744.6" y="180" text-anchor="middle" font-size="9.5" fill="#475569">1250 us</text>
+  <text x="107" y="83" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Greedy M4</text>
+  <rect x="121.2" y="70" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="128.1" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="134.9" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="141.7" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="148.6" y="70" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="155.5" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="162.4" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="169.4" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="176.3" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="183.3" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="190.3" y="70" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="197.4" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="201.1" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="204.8" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="208.5" y="70" width="2.4" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="212.3" y="70" width="2.2" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="216.0" y="70" width="2.4" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="219.9" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="223.7" y="70" width="2.4" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="227.7" y="70" width="2.2" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="231.5" y="70" width="2.4" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="235.5" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="239.4" y="70" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="105" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Greedy M0+</text>
+  <rect x="123.2" y="92" width="615.3" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="133" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M4</text>
+  <rect x="120.3" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="126.6" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="132.8" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="139.0" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="145.3" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="151.5" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="157.7" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="163.9" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="170.1" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="176.4" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="182.6" y="120" width="5.8" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="188.8" y="120" width="5.7" height="17" rx="2" fill="#7c3aed" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="194.9" y="120" width="2.4" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="197.6" y="120" width="2.3" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="155" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M0+</text>
+  <rect x="122.2" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="129.0" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="135.8" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="142.7" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="149.4" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="156.2" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="163.0" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="169.8" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="176.6" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="183.4" y="142" width="5.7" height="17" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="736.2" y="82" text-anchor="end" font-size="9.5" font-weight="700" fill="#b91c1c">1245.1 us (M0+ soft-float straggler)</text>
+  <text x="206.5" y="133" font-size="9.5" font-weight="700" fill="#1e40af">169.8 us (1.11x vs M4-only)</text>
+  <text x="115" y="210" font-size="11" font-weight="700" fill="#0f172a">B. Data-Dependent Sort Variance (24x64 @ 100/100 MHz): Work-Stealing vs. Blind Static AOT</text>
+  <line x1="115.0" y1="218" x2="115.0" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="115.0" y="330" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
+  <line x1="221.2" y1="218" x2="221.2" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="221.2" y="330" text-anchor="middle" font-size="9.5" fill="#475569">250 us</text>
+  <line x1="327.5" y1="218" x2="327.5" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="327.5" y="330" text-anchor="middle" font-size="9.5" fill="#475569">500 us</text>
+  <line x1="433.8" y1="218" x2="433.8" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="433.8" y="330" text-anchor="middle" font-size="9.5" fill="#475569">750 us</text>
+  <line x1="540.0" y1="218" x2="540.0" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="540.0" y="330" text-anchor="middle" font-size="9.5" fill="#475569">1000 us</text>
+  <line x1="646.2" y1="218" x2="646.2" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="646.2" y="330" text-anchor="middle" font-size="9.5" fill="#475569">1250 us</text>
+  <line x1="752.5" y1="218" x2="752.5" y2="318" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="752.5" y="330" text-anchor="middle" font-size="9.5" fill="#475569">1500 us</text>
+  <text x="107" y="233" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Steal M4</text>
+  <rect x="126.8" y="220" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="133.5" y="220" width="5.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="140.2" y="220" width="52.1" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="193.6" y="220" width="92.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="287.1" y="220" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="293.8" y="220" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="300.5" y="220" width="45.0" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="346.8" y="220" width="92.2" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="440.3" y="220" width="92.5" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="534.2" y="220" width="92.7" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="255" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">Steal M0+</text>
+  <rect x="588.0" y="242" width="53.2" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="579.6" y="242" width="6.5" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="127.9" y="242" width="6.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="136.0" y="242" width="6.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="144.1" y="242" width="55.8" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="201.7" y="242" width="6.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="209.6" y="242" width="6.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="217.7" y="242" width="103.9" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="323.2" y="242" width="103.8" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="428.7" y="242" width="60.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="490.8" y="242" width="6.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="498.8" y="242" width="6.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="506.9" y="242" width="62.7" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="571.3" y="242" width="6.5" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="283" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M4</text>
+  <rect x="121.6" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="127.5" y="270" width="5.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="133.3" y="270" width="49.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="183.2" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="189.1" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="195.1" y="270" width="92.2" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="287.8" y="270" width="92.6" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="381.0" y="270" width="53.6" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="435.1" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="441.0" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="446.9" y="270" width="55.6" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="503.0" y="270" width="5.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="107" y="305" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">AOT M0+</text>
+  <rect x="122.5" y="292" width="6.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="129.6" y="292" width="6.4" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="136.8" y="292" width="59.0" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="196.5" y="292" width="103.7" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="301.0" y="292" width="6.3" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="308.0" y="292" width="6.6" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="315.3" y="292" width="50.9" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="366.9" y="292" width="103.9" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="471.5" y="292" width="102.0" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="574.2" y="292" width="101.0" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="675.9" y="292" width="52.2" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="728.8" y="292" width="6.1" height="17" rx="2" fill="#dc2626" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="647.8" y="233" font-size="9.5" font-weight="700" fill="#b45309">1241.9 us (1.68x balanced)</text>
+  <text x="740.8" y="305" font-size="9.5" font-weight="700" fill="#b91c1c">1460.6 us (tail)</text>
+  <text x="115" y="362" font-size="11" font-weight="700" fill="#0f172a">C. Pipeline DAG (10x FIR -&gt; Threshold -&gt; Reduce @ 150/75 MHz): AOT Static (1.02x vs M4-only)</text>
+  <line x1="115.0" y1="370" x2="115.0" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="115.0" y="443" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
+  <line x1="224.7" y1="370" x2="224.7" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="224.7" y="443" text-anchor="middle" font-size="9.5" fill="#475569">100 us</text>
+  <line x1="334.4" y1="370" x2="334.4" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="334.4" y="443" text-anchor="middle" font-size="9.5" fill="#475569">200 us</text>
+  <line x1="444.0" y1="370" x2="444.0" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="444.0" y="443" text-anchor="middle" font-size="9.5" fill="#475569">300 us</text>
+  <line x1="553.7" y1="370" x2="553.7" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="553.7" y="443" text-anchor="middle" font-size="9.5" fill="#475569">400 us</text>
+  <line x1="663.4" y1="370" x2="663.4" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="663.4" y="443" text-anchor="middle" font-size="9.5" fill="#475569">500 us</text>
+  <line x1="773.1" y1="370" x2="773.1" y2="430" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="773.1" y="443" text-anchor="middle" font-size="9.5" fill="#475569">600 us</text>
+  <text x="107" y="390" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">DAG AOT M4</text>
+  <rect x="125.9" y="376" width="60.4" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="190.0" y="376" width="59.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="251.8" y="376" width="59.5" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="313.9" y="376" width="59.6" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="376.1" y="376" width="59.7" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="438.3" y="376" width="59.9" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="500.9" y="376" width="60.0" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="563.4" y="376" width="59.2" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="625.1" y="376" width="56.3" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="683.8" y="376" width="5.3" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="691.8" y="376" width="30.8" height="18" rx="2" fill="#d97706" stroke="#ffffff" stroke-width="0.6"/>
+  <text x="107" y="416" text-anchor="end" font-size="10" font-weight="600" fill="#1e293b">DAG AOT M0+</text>
+  <rect x="130.0" y="402" width="277.5" height="18" rx="2" fill="#2563eb" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="414.6" y="402" width="13.2" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="435.1" y="402" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="455.3" y="402" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="475.6" y="402" width="13.1" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="496.0" y="402" width="12.9" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="516.1" y="402" width="13.1" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="536.5" y="402" width="13.1" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="563.4" y="402" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <rect x="625.3" y="402" width="13.0" height="18" rx="2" fill="#0d9488" stroke="#ffffff" stroke-width="0.6"/>
+  <text x="731.7" y="390" font-size="9.5" font-weight="700" fill="#1e40af">557.7 us (Reduce join)</text>
+  <text x="455.0" y="480" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">Elapsed Time from Batch Start (microseconds)</text>
 </svg>

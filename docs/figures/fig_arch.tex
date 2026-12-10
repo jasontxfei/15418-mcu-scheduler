@@ -8,8 +8,8 @@
     \textbf{\small Host AOT Compiler}\\[2pt]
     \texttt{tools/aot\_compile.py}\\
     Calibrated JSON + Contention\\
-    ($+11.0\text{--}15.4\%$ SRAM)\\[3pt]
-    \colorbox{blue!15}{\texttt{aot\_schedules.h} (1,904\,B)}
+    ($+10.9\text{--}15.4\%$ SRAM)\\[3pt]
+    \colorbox{blue!15}{\texttt{aot\_schedules.h} (2,448\,B)}
   };
 
   % Hardware IPC / Timer
@@ -24,24 +24,24 @@
   % M4
   \node[box, fill=slate!6, draw=slate!80!black, minimum width=5.0cm, minimum height=2.05cm] (m4) at (7.15, 4.35) {
     \textbf{\small Cortex-M4 (Coordinator + Worker)}\\[2pt]
-    150 or 100\,MHz $\cdot$ ARMv7E-M $\cdot$ \texttt{SMLADX} DSP\\
-    26,776\,B \texttt{.text} $\cdot$ 254\,KiB Private SRAM\\
+    150 or 100\,MHz $\cdot$ ARMv7E-M $\cdot$ DSP+FPU\\
+    30,888\,B \texttt{.text} $\cdot$ 254\,KiB Private SRAM\\
     6 Policies: M4-Only, Greedy, Static,\\
     Steal, Cost-Aware, AOT Static
   };
 
   % Bus
   \node[box, fill=red!8, draw=red!70!black, minimum width=4.3cm, minimum height=0.58cm] (bus) at (7.15, 2.8) {
-    \textbf{Shared AHB / SRAM Bus ($+11.0\text{--}15.4\%$)}
+    \textbf{Shared AHB / SRAM Bus ($+10.9\text{--}15.4\%$)}
   };
 
   % M0+
   \node[box, fill=teal!6, draw=teal!80!black, minimum width=5.0cm, minimum height=2.0cm] (m0) at (7.15, 1.25) {
     \textbf{\small Cortex-M0+ (Worker)}\\[2pt]
-    75 or 100\,MHz $\cdot$ ARMv6-M (No DSP)\\
-    18,416\,B \texttt{.text} ($\le 32$\,KiB) $\cdot$ 16\,KiB SRAM\\
+    75 or 100\,MHz $\cdot$ ARMv6-M (Soft-Float)\\
+    23,108\,B \texttt{.text} ($\le 32$\,KiB) $\cdot$ 16\,KiB SRAM\\
     \texttt{WFI} sleep between batches; executes\\
-    FIR, Threshold, Reduce \& DAG unlocks
+    FIR+Halo, Thr, Red, FP32, Sort
   };
 
   % Shared SRAM outer
