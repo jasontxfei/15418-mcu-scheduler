@@ -45,7 +45,8 @@
   <p>In conventional PSoC&nbsp;6 firmware, M0+ handles periodic BLE radio stacks or housekeeping and spends most of its time asleep in a Wait For Interrupt (WFI) low-power state while M4 executes sensor-processing bursts alone. Putting those idle M0+ cycles to work reduces latency with zero extra hardware cost&mdash;provided the runtime handles (1) <strong>extreme kernel-dependent speed ratios</strong> (1.11&times; on sort vs. 56&ndash;114&times; on FP32), (2) <strong>shared-memory bus contention</strong> (+10.9&ndash;15.4% M4 slowdown during concurrent M0+ accesses), and (3) <strong>microsecond dispatch overhead</strong> (7.4&ndash;8.0&nbsp;&mu;s wakeup, 3.4&ndash;4.6&nbsp;&mu;s spinlock claim) inside 16&nbsp;KB of shared memory.</p>
 
   <h3>2.3 Our Project: A Bounded Dual-Core Task Runtime</h3>
-  <p>We built a bare-metal C task runtime (Figure&nbsp;1) that schedules arbitrary DAGs of signal-processing and general compute kernels across M4 and M0+ using a fixed <strong>15,856&nbsp;B</strong> footprint inside the 16&nbsp;KB shared SRAM limit.</p>
+  <p>We built a bare-metal C task runtime (Figure&nbsp;1) that schedules arbitrary DAGs of signal-processing and general compute kernels across M4 and M0+ using a fixed <strong>15,856&nbsp;B</strong> footprint inside the 16&nbsp;KB shared SRAM limit. Before running a batch, M4 prepares the tasks; when offloading is beneficial, it wakes M0+ once via IPC and both cores pull or execute assigned tasks until completion, returning M0+ to WFI sleep afterward.</p>
+  <p>Like standard embedded firmware, the C code for the runtime, kernels, and scheduling logic is compiled ahead of time on a workstation into native machine code and stored directly in the microcontroller&rsquo;s on-chip flash memory&mdash;the MCU never compiles C code locally at runtime. Where scheduling itself occurs differs by policy: our five online policies make scheduling decisions directly in C on M4 at runtime, whereas our sixth policy (<code>static_aot</code>) uses a lightweight offline <em>schedule compiler</em> we wrote on the host computer. Rather than generating assembly or machine code, this host compiler reads a workload&rsquo;s task graph and calibrated per-core timings, solves for an optimal contention-aware task assignment offline, and emits precomputed per-core work lists as a compact static table (2.4&nbsp;KB) compiled into M4&rsquo;s flash alongside the firmware.</p>
   <figure>
     <img src="figures/fig_arch.svg" alt="PSoC 6 dual-core runtime architecture, hardware synchronization primitives, shared-SRAM layout, and XLA-inspired host AOT compilation flow">
     <figcaption>Figure 1: PSoC&nbsp;6 dual-core runtime architecture, hardware synchronization primitives, 15.9&nbsp;KB shared-SRAM layout, and XLA-inspired host AOT compilation flow.</figcaption>
@@ -54,11 +55,41 @@
   <h3>2.4 Kernels and Benchmark Workloads</h3>
   <p>To test whether our schedulers generalize across realistic embedded workloads rather than tuning for a single filter, we implemented five distinct kernels covering different parallel structures and M0+/M4 hardware bottlenecks:</p>
   <ul>
-    <li><strong>Integer FIR Filter &amp; Continuous Stream (&ldquo;Halo&rdquo;) Filter:</strong> Smooths 16-bit sensor or audio waveforms against learned filter coefficients. <em>What is parallelizable:</em> Multiple independent channels or time windows execute simultaneously with no communication; for a single continuous signal stream, we split the input into chunks padded with a short boundary overlap (&ldquo;halo&rdquo; samples) so both cores filter different portions in parallel and produce identical seamless output. <em>Why chosen:</em> M4&rsquo;s specialized DSP multiply-accumulate instructions make it 2.4&ndash;5.8&times; faster than M0+, creating moderate asymmetry where smart load partitioning pays off.</li>
-    <li><strong>Thresholding:</strong> Scans filtered samples against a cutoff value to produce a binary detection mask. <em>What is parallelizable:</em> Each channel or sample block is completely independent. <em>Why chosen:</em> Unlike math-heavy FIR filtering, Thresholding is memory-bound, so M0+ runs nearly as fast as M4 (1.32&times; at equal clocks), making it ideal work to offload onto M0+.</li>
-    <li><strong>Reduction:</strong> Sums threshold masks across channels into compact summary counts. <em>What is parallelizable:</em> Blocks reduce independently before combining, or act as a final aggregation stage after per-channel filtering. <em>Why chosen:</em> Models the short fan-in end of multi-stage sensor pipelines and tests synchronization cost on brief tasks.</li>
-    <li><strong>FP32 Biquad Filter:</strong> A 32-bit floating-point recursive filter commonly used in audio equalizers and IMU orientation tracking. <em>What is parallelizable:</em> Independent sensor channels or windows can run concurrently across cores. <em>Why chosen:</em> Serves as our <strong>extreme asymmetry stress test</strong>. Because M0+ lacks floating-point hardware, it runs FP32 Biquad <strong>56&ndash;114&times; slower</strong> than M4&mdash;if a naive scheduler lets M0+ take even one FP32 task, batch time collapses.</li>
-    <li><strong>Insertion Sort:</strong> Sorts 64-element integer windows whose initial disorder varies across tasks (nearly sorted, random, or reversed). <em>What is parallelizable:</em> Every window sorts independently. <em>Why chosen:</em> Serves as our <strong>unpredictable-runtime stress test</strong>. Unlike fixed-length signal filters, sorting cost depends strongly on input data (from linear to quadratic steps), and M0+ is almost as fast as M4 (1.11&times; at equal clocks). This forces static planners to face real runtime uncertainty against dynamic work stealing.</li>
+    <li><strong>Integer Finite Impulse Response (FIR) Filter &amp; Continuous Stream (&ldquo;Halo&rdquo;) Filter:</strong>
+      <ul>
+        <li><em>What it computes:</em> Smooths or filters 16-bit sensor or audio waveforms against fixed filter coefficients.</li>
+        <li><em>What is parallelizable:</em> Multiple independent channels or time windows execute simultaneously with no communication. To parallelize a single continuous signal stream, we split it into chunks padded with a few overlapping boundary (&ldquo;halo&rdquo;) samples so both cores process chunks independently with bit-exact seamless output.</li>
+        <li><em>Why chosen:</em> M4&rsquo;s specialized DSP instructions make FIR filtering 2.4&ndash;5.8&times; faster than on M0+, creating moderate asymmetry where smart load partitioning pays off.</li>
+      </ul>
+    </li>
+    <li><strong>Thresholding:</strong>
+      <ul>
+        <li><em>What it computes:</em> Compares filtered samples against a cutoff value to produce a binary event mask.</li>
+        <li><em>What is parallelizable:</em> Each channel or sample block is completely independent.</li>
+        <li><em>Why chosen:</em> Unlike compute-heavy FIR filtering, Thresholding is memory-bound, so M0+ runs nearly as fast as M4 (1.32&times; at equal clocks). This makes it ideal work to offload onto M0+.</li>
+      </ul>
+    </li>
+    <li><strong>Reduction:</strong>
+      <ul>
+        <li><em>What it computes:</em> Sums threshold event masks across channels into compact summary totals.</li>
+        <li><em>What is parallelizable:</em> Separate blocks reduce independently before combining, or form a final fan-in stage after per-channel filtering.</li>
+        <li><em>Why chosen:</em> Models short aggregation steps at the end of multi-stage sensor pipelines and exposes per-task synchronization overhead.</li>
+      </ul>
+    </li>
+    <li><strong>FP32 Biquad Filter:</strong>
+      <ul>
+        <li><em>What it computes:</em> A 32-bit floating-point recursive filter commonly used in audio equalizers and IMU tracking.</li>
+        <li><em>What is parallelizable:</em> Independent sensor channels or sample windows run concurrently across cores.</li>
+        <li><em>Why chosen:</em> Serves as our <strong>extreme asymmetry stress test</strong>. Because M0+ lacks floating-point hardware, it executes FP32 Biquad <strong>56&ndash;114&times; slower</strong> than M4&mdash;giving M0+ even one FP32 task collapses batch performance.</li>
+      </ul>
+    </li>
+    <li><strong>Insertion Sort:</strong>
+      <ul>
+        <li><em>What it computes:</em> Sorts 64-element integer windows whose initial disorder varies (nearly sorted, random, or reversed).</li>
+        <li><em>What is parallelizable:</em> Each 64-element window sorts independently.</li>
+        <li><em>Why chosen:</em> Serves as our <strong>unpredictable-runtime stress test</strong>. Unlike fixed-length filters, sorting cost depends strongly on input data (from linear to quadratic steps), and M0+ nearly matches M4 (1.11&times; at equal clocks), pitting static plans against dynamic work stealing.</li>
+      </ul>
+    </li>
   </ul>
 
   <table>
@@ -80,13 +111,15 @@
   <ul>
     <li><strong>One-Shot Batch Wakeup:</strong> Between batches, M0+ sleeps in low-power WFI mode. At the start of a parallel batch, M4 prepares the shared schedule or ready queue and sends a single IPC interrupt to wake M0+ (measured at 7.4&ndash;8.0&nbsp;&mu;s). Policies that decide offloading is unprofitable skip this wakeup completely, leaving M0+ asleep.</li>
     <li><strong>Hardware Spinlock vs. Lock-Free Partitioning:</strong> Dynamic policies (<code>greedy</code>, <code>steal</code>, and <code>cost_aware</code>) acquire a single hardware IPC spinlock to pull tasks from shared queues or push newly unlocked downstream tasks (3.4&ndash;4.6&nbsp;&mu;s per claim). Static policies (<code>static</code> and <code>static_aot</code>) assign each core its own disjoint work list upfront, eliminating claim locks completely on independent batches.</li>
-    <li><strong>Keeping Work Out of the Critical Section:</strong> An early prototype of <code>cost_aware</code> computed 64-bit slowdown ratios directly on M0+ while holding the IPC spinlock, holding the lock for ~40&nbsp;&mu;s per task and starving M4. Precomputing quantized 32-bit ratios once on M4 before releasing M0+ cut tiny-task batch time by 13.8&times;.</li>
+    <li><strong>Keeping Work Out of the Critical Section:</strong> An early prototype of <code>cost_aware</code> had M0+ recompute task-priority comparisons on the fly while holding the shared spinlock. Because M0+ lacks hardware support for wide integer multiplications, it held the lock for ~40&nbsp;&mu;s per task and forced the faster M4 to sit idle waiting. Moving that calculation out of the lock&mdash;so M4 precomputes and sorts the task preference order once upfront before waking M0+&mdash;cut tiny-task batch time by 13.8&times;.</li>
   </ul>
 
   <h3>3.2 Data Dependencies</h3>
+  <p>Multi-stage pipelines such as <code>FIR &rarr; Threshold &rarr; Reduce</code> form arbitrary DAGs stored in compact, statically allocated adjacency lists in shared SRAM:</p>
   <ul>
-    <li><strong>Dependency Counters and Buffer Lifetimes:</strong> Every task tracks how many unfinished upstream producers it waits on, and every producer buffer holds a reference count of active downstream consumers so intermediate memory is never overwritten prematurely.</li>
-    <li><strong>Dynamic vs. Static Unlocking:</strong> Under dynamic policies, finishing a producer decrements its successors&rsquo; remaining dependency counts under the IPC spinlock and immediately makes zero-count successors available&mdash;either setting their ready bits globally (<code>greedy</code>, <code>cost_aware</code>) or pushing them onto the producing core&rsquo;s local queue for locality (<code>steal</code>). Under static policies, each core follows its fixed task sequence and simply polls a task&rsquo;s dependency counter locally until any cross-core upstream producer finishes, avoiding queue-claim locks even in DAGs.</li>
+    <li><strong>Shared-SRAM Counters (Not Dedicated Core Hardware):</strong> Dependency state does not reside in special per-task hardware counters, nor does M4 stay separate centrally dispatching dependent work while idle. Instead, each task stores an ordinary remaining-producer counter in shared SRAM (alongside buffer reference counts that protect intermediate data from early overwrite), which M4 initializes before the batch begins.</li>
+    <li><strong>Peer-to-Peer Updates During Execution:</strong> Once M0+ wakes up, both M4 and M0+ run as peer workers. Whenever <em>either</em> core finishes a producer task, that core itself acquires the hardware spinlock, decrements its consumers&rsquo; counters in shared SRAM, and unlocks any consumer whose count hits zero.</li>
+    <li><strong>Dynamic vs. Static Unlocking:</strong> Under dynamic policies, completing a producer immediately pushes newly unlocked zero-count tasks into the shared ready pool (<code>greedy</code>, <code>cost_aware</code>) or the producing core&rsquo;s local queue for locality (<code>steal</code>). Under static policies, each core follows its fixed task list and simply polls its next task&rsquo;s shared-SRAM counter until the upstream core decrements it to zero, avoiding queue-claim locks even in DAGs.</li>
   </ul>
 
   <h3>3.3 Shared-Memory Layout and Bus Contention</h3>
@@ -131,13 +164,13 @@
   <p><strong>Motivation.</strong> On mixed workloads, M0+ nearly matches M4 on Thresholding (1.3&times; at equal clocks) yet is 5&ndash;111&times; slower on FIR and FP32. Pure static scheduling breaks when runtimes diverge from estimates, while <code>greedy</code> ignores affinity. <code>cost_aware</code> marries dynamic execution with core affinity and active straggler prevention.</p>
   <div class="alg">
     <strong class="title">High-Level Algorithm (<code>cost_aware</code>)</strong>
-    1. <strong>Precompute Slowdown Ratios &amp; Skip Gate (on M4):</strong> Before releasing M0+, M4 computes each task&rsquo;s M0+/M4 slowdown ratio once using fast 32-bit integer math and runs a quick two-core preview including wakeup and lock taxes. If offloading cannot beat solo M4, it takes a lock-free single-core path.<br>
+    1. <strong>Precompute Slowdown Ratios &amp; Skip Gate (on M4):</strong> Before releasing M0+, M4 precomputes and ranks each task&rsquo;s M0+/M4 slowdown ratio once upfront and runs a quick two-core preview including wakeup and lock taxes. If offloading cannot beat solo M4, it takes a lock-free single-core path.<br>
     2. <strong>Opposite-End Pulling:</strong> M4 pulls highest-slowdown tasks first (FP32 and heavy FIR), while M0+ pulls lowest-slowdown tasks first (Thresholding and Reduction).<br>
     3. <strong>Live Tail Guard:</strong> Under the lock, M0+ declines a ready task if finishing it (plus handoff overhead) would exceed M4&rsquo;s remaining work&mdash;preventing late stragglers while keeping M0+ awake if lighter downstream DAG work is still pending.
   </div>
 
   <h3>4.6 <code>static_aot</code>: Host XLA-Inspired Contention-Aware Compiler (Most Complex)</h3>
-  <p><strong>Motivation.</strong> Similar to Graphics Processing Units (GPUs) and Tensor Processing Units (TPUs)&mdash;where scheduling is computed ahead of time on a host processor and dispatched to the hardware&mdash;we moved scheduling offline onto a host compiler. Inspired by Google&rsquo;s XLA compiler, moving planning offline onto a workstation eliminates the 19&ndash;65&nbsp;&mu;s on-device sorting delay and lets us explicitly model shared-SRAM bus contention before flashing compact 2.4&nbsp;KB schedule tables onto the MCU.</p>
+  <p><strong>Motivation.</strong> Similar to Graphics Processing Units (GPUs) and Tensor Processing Units (TPUs)&mdash;where scheduling is computed ahead of time on a host processor and dispatched to the hardware&mdash;we moved scheduling offline onto a host schedule compiler. Inspired by Google&rsquo;s XLA compiler, our host compiler emits static assignment tables (not machine code) into M4 flash (2.4&nbsp;KB), eliminating the 19&ndash;65&nbsp;&mu;s on-device sorting delay and leaving M4 as a worker plus lightweight batch coordinator that performs 0&nbsp;&mu;s of runtime scheduling while still honoring shared-SRAM bus contention.</p>
   <div class="alg">
     <strong class="title">High-Level Algorithm (<code>static_aot</code>)</strong>
     1. <strong>Contention-Stretched Timing Model:</strong> Using directly measured bus-contention penalties (+10.9% for M0+ compute kernels and +15.4% for M0+ memory kernels at 150/75&nbsp;MHz), whenever M4 and M0+ overlap after wakeup, the solver stretches each core&rsquo;s execution rate according to what mix of operations M0+ runs.<br>
