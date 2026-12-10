@@ -78,6 +78,8 @@ typedef struct {
   uint32_t timeline[RT_MAX_JOBS][8];
 } RbenchTrace;
 
+// cost = fixed + per-sample work + per-MAC work; slopes are scaled by 1024
+// costs use the common timer, not each core's CPU cycle count
 typedef struct {
   uint32_t fixed;
   uint32_t per_sample_x1024;
@@ -152,6 +154,7 @@ static bool TimerInit(void) {
                                         FIR_TIMER_DIV_NUM)) {
     return false;
   }
+  // divider value 0 selects /1, so the timer follows the peripheral clock
   if ((Cy_SysClk_PeriphSetDivider(FIR_TIMER_DIV_TYPE, FIR_TIMER_DIV_NUM,
                                   0U) != CY_SYSCLK_SUCCESS) ||
       (Cy_SysClk_PeriphAssignDivider(FIR_TIMER_CLOCK, FIR_TIMER_DIV_TYPE,
@@ -191,6 +194,7 @@ static uint32_t NowTicks(void) {
   return Cy_TCPWM_Counter_GetCounter(TCPWM0, 0U);
 }
 
+// fixed seeds make the prepared inputs repeatable across policies and runs
 static uint32_t RngNext(uint32_t* seed) {
   uint32_t x = *seed;
   x ^= x << 13;
@@ -235,6 +239,7 @@ static void ClearDescriptorArea(void) {
   memset(rt_shared.jobs, 0, sizeof(rt_shared.jobs));
 }
 
+// fill outputs and guards with a known pattern to catch missed writes/overruns
 static void PoisonOutputsForJobs(void) {
   for (uint32_t i = 0U; i < RT_MAX_REDUCE_OUT; ++i) {
     rt_shared.reduce_out[i] = 0xDEADBEEFU;
@@ -312,6 +317,7 @@ static void RunM4Direct(void) {
   }
 }
 
+// input generation, poisoning, and output verification stay outside timing
 static bool ExecuteBatch(uint32_t policy, uint32_t fk4, uint32_t fk0,
                          uint32_t tk4, uint32_t tk0, uint32_t trace) {
   PoisonOutputsForJobs();
@@ -321,6 +327,7 @@ static bool ExecuteBatch(uint32_t policy, uint32_t fk4, uint32_t fk0,
     __DMB();
     rt_shared.epoch = generation;
     __DMB();
+    // the sequential reference pays for direct kernel calls and traversal only
     batch_start = NowTicks();
     RunM4Direct();
     batch_elapsed = NowTicks() - batch_start;
@@ -339,6 +346,7 @@ static bool ExecuteBatch(uint32_t policy, uint32_t fk4, uint32_t fk0,
   }
 
   const uint32_t generation = ++epoch;
+  // parallel timing includes reset, on-board planning, wakeup, and completion
   batch_start = NowTicks();
   RtResetBatchState(policy, fk4, fk0, tk4, tk0, trace);
   bool woke_m0 = false;
@@ -349,6 +357,7 @@ static bool ExecuteBatch(uint32_t policy, uint32_t fk4, uint32_t fk0,
   if (policy != kRtPolicyM0Only) {
     RtRunCore(0U);
   }
+  // check if parallel batch finished
   if (woke_m0) {
     while (!RtWorkerFinished(generation)) {
       if ((uint32_t)(NowTicks() - batch_start) > rbench_timer_clock_hz * 2U) {
@@ -363,6 +372,7 @@ static bool ExecuteBatch(uint32_t policy, uint32_t fk4, uint32_t fk0,
   return true;
 }
 
+// check outputs as well as exactly-once execution and dependency bookkeeping
 static bool VerifyBatch(void) {
   __DMB();
   if (rt_shared.guard_begin != RT_GUARD || rt_shared.guard_end != RT_GUARD ||
@@ -607,6 +617,7 @@ static bool RunCalPoint(uint32_t cal_idx, uint32_t op, uint32_t core,
     }
   }
 
+  // M0-only calibration still uses the worker path and includes its overhead
   const uint32_t policy = (core == 0U) ? kRtPolicyM4Only : kRtPolicyM0Only;
   const uint32_t fk = (op == kRtOpFir) ? kernel : 1U;
   const uint32_t tk = (op == kRtOpThreshold) ? kernel : 1U;
@@ -639,6 +650,8 @@ static void Fit2PtModel(CostModel* m, uint32_t t_lo, uint32_t s_lo,
 
 static void FitFirModel(CostModel* m, uint32_t t_64_8, uint32_t t_64_32,
                         uint32_t t_256_8, uint32_t t_256_32) {
+  // use the two 256-sample cases to fit tap cost, then fit per-sample cost
+  // the 64-sample/32-tap measurement is not used in this fit
   (void)t_64_32;
   const uint32_t c_mac =
       (t_256_32 > t_256_8)
@@ -1369,6 +1382,7 @@ static bool MeasureAll(void) {
 
     for (uint32_t p_idx = 0U; p_idx < RB_POLICIES; ++p_idx) {
       const uint32_t policy = kPolIds[p_idx];
+      // load the host-built lists before timing; this policy does no online plan
       if (policy == kRtPolicyStaticAot) {
         const RtAotPlan* ap = &aot_table[wid];
         RtLoadAotPlan(ap->m4_jobs, ap->m4_count, ap->m0_jobs, ap->m0_count);
@@ -1422,6 +1436,7 @@ static bool MeasureAll(void) {
       ++rbench_records;
     }
 
+    // collect traces separately so timestamp writes do not affect batch medians
     for (uint32_t t_idx = 0U; t_idx < RB_TRACE_POLICIES; ++t_idx) {
       const uint32_t t_pol = kPolIds[t_idx + 1U];
       if (t_pol == kRtPolicyStaticAot) {

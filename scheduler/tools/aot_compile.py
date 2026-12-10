@@ -3,8 +3,8 @@
 
 Reads calibrated hardware JSONs (runtime-results-150.json and
 runtime-results-100.json), models shared-SRAM bus contention during overlap,
-solves exact contention-aware partitions for independent batches and discrete-
-event DAG schedules for dependency graphs, and emits
+searches independent-job partitions and benchmark DAG candidates using a
+contention timing model, and emits
 scheduler/shared/aot_schedules.h.
 """
 
@@ -21,6 +21,8 @@ OUT_HEADER = (
 
 def extract_contention_factors(data, clock_mhz):
     """Extracts M4 slowdown factors under concurrent M0+ execution.
+
+    The M0+ factor defaults to an assumed 4%; it is not measured here.
 
     Args:
         data: Parsed benchmark JSON dictionary for one clock configuration.
@@ -90,6 +92,8 @@ def contention_makespan(s4, s0, wake_ticks, alpha_fir, alpha_thr, alpha0):
     if b0 <= 0:
         return float(b4) + wake_ticks * 0.25
 
+    # these two buckets approximate how M0+ traffic affects M4
+    # the measured M4 penalties come from a FIR victim, not every kernel pair
     w_fir = sum(
         j['est_m0_ticks'] for j in s0 if j['op'] in ('fir', 'fp32_biquad')
     )
@@ -106,11 +110,12 @@ def contention_makespan(s4, s0, wake_ticks, alpha_fir, alpha_thr, alpha0):
         makespan = (
             float(wake_ticks) + float(b0) + t4_ov * (alpha0 / (1.0 + alpha0))
         )
+    # extra setup allowance in this model, separate from kernel execution
     return makespan + 0.25 * wake_ticks
 
 
 def solve_independent(jobs, wake_ticks, alpha_fir, alpha_thr, alpha0):
-    """Finds the exact makespan-optimal core split for independent jobs.
+    """Finds the minimum-cost independent split under this timing model.
 
     Args:
         jobs: List of job dictionaries from the static trace.
@@ -133,6 +138,7 @@ def solve_independent(jobs, wake_ticks, alpha_fir, alpha_thr, alpha0):
 
     best_mk = None
     best_split = None
+    # identical modeled jobs only need split counts, not every ID permutation
     for counts_m0 in itertools.product(*ranges):
         s4 = list(fixed_m4)
         s0 = []
@@ -251,6 +257,7 @@ def simulate_dag(
                     rem[core] = float(jobs[jid][key])
                     started = True
 
+        # slowdowns apply only while both cores have active jobs
         both_active = active_job[0] is not None and active_job[1] is not None
         if both_active:
             m0_op = jobs[active_job[1]]['op']
@@ -293,6 +300,9 @@ def simulate_dag(
 def solve_dag(wid, jobs, wake_ticks, alpha_fir, alpha_thr, alpha0):
     """Searches contention-aware DAG splits and consumer orderings.
 
+    This searches selected splits for our two benchmark graphs, not every
+    possible schedule for an arbitrary DAG.
+
     Args:
         wid: Workload index (12 for 12-ch FIR->Thresh, 13 for 10-ch+Reduce).
         jobs: List of job dictionaries from the static trace.
@@ -304,6 +314,7 @@ def solve_dag(wid, jobs, wake_ticks, alpha_fir, alpha_thr, alpha0):
     Returns:
         Tuple (m4_job_ids, m0_job_ids, predicted_makespan_ticks).
     """
+    # modeled handoff allowance
     handoff = wake_ticks * 0.5
     best_mk = None
     best_lists = None

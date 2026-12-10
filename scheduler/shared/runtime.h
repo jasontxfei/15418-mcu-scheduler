@@ -7,6 +7,7 @@
 #include "fir.h"
 #include "ops.h"
 
+// the ready mask has one bit per job, so this batch limit is also 32
 #define RT_MAX_JOBS 32U
 #define RT_MAX_EDGES 64U
 #define RT_MAX_FIR_PLANS 8U
@@ -65,7 +66,7 @@ typedef struct {
   int32_t param;  // kRtOpFir: halo history_len; kRtOpThreshold: threshold.
   uint8_t op;
   uint8_t eligible_mask;
-  uint8_t succ_start;
+  uint8_t succ_start;  // start of this job's consumer IDs in edges[].
   uint8_t succ_count;
   volatile uint8_t state;
   volatile uint8_t owner;
@@ -80,7 +81,7 @@ typedef struct {
 typedef struct {
   uint32_t guard_begin;
   volatile uint32_t ready;
-  volatile uint32_t epoch;
+  volatile uint32_t epoch;  // batch number used to reject stale messages.
 
   uint32_t policy;
   uint32_t job_count;
@@ -92,7 +93,7 @@ typedef struct {
   uint32_t handoff_cost_ticks;
   uint32_t claim_cost_ticks;
 
-  volatile uint32_t ready_mask;  // Bit j is set while job j is unclaimed.
+  volatile uint32_t ready_mask;  // bit j: ready and unclaimed (dynamic policies).
   volatile uint32_t claimed_count;
   volatile uint32_t done_epoch[2];
   volatile uint32_t completed[2];
@@ -102,18 +103,19 @@ typedef struct {
   volatile uint32_t m0_skipped;
   volatile uint32_t m4_active_est_end;
   volatile uint32_t plan_ticks;
-  volatile uint32_t remaining_m4_total;
+  volatile uint32_t remaining_m4_total;  // cost-aware estimate of unclaimed work.
   volatile uint32_t pending_deps_jobs;
 
   uint8_t initial_deps[RT_MAX_JOBS];
   uint8_t initial_refs[RT_MAX_JOBS];
-  volatile uint8_t live_refs[RT_MAX_JOBS];
+  volatile uint8_t live_refs[RT_MAX_JOBS];  // unfinished consumers per producer.
   uint8_t edges[RT_MAX_EDGES];
   uint8_t pred_start[RT_MAX_JOBS];
   uint8_t pred_count[RT_MAX_JOBS];
   uint8_t pred_edges[RT_MAX_EDGES];
 
-  // Static/AOT: fixed job lists; Steal: deques; Cost-Aware: preference lists.
+  // static/AOT: fixed lists; stealing: deques; cost-aware: preference lists
+  // each list holds up to 32 IDs, but the whole batch still has at most 32 jobs
   uint8_t queue_items[2][RT_MAX_JOBS];
   volatile uint32_t q_head[2];
   volatile uint32_t q_tail[2];
@@ -138,7 +140,8 @@ void RtResetBatchState(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
 void RtLoadAotPlan(const uint8_t* m4_jobs, uint32_t m4_count,
                    const uint8_t* m0_jobs, uint32_t m0_count);
 
-// Runs M4 policy setup, publishes |generation|, and wakes M0+ when beneficial.
+// runs M4 setup and publishes the batch; returns false if notification fails
+// woke_m0_out records the decision to wake M0+, separately from success/failure
 bool RtM4PrepareAndStart(uint32_t generation, bool* woke_m0_out);
 
 // Executes the configured policy loop on |core| (0 = M4, 1 = M0+).

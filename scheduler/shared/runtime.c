@@ -1,3 +1,4 @@
+// both cores run this code against the same shared batch state
 #include "runtime.h"
 
 #include <string.h>
@@ -54,6 +55,7 @@ static inline void RtDmb(void) {
 }
 
 static inline uint32_t RtNowTicks(void) {
+  // finish pending memory accesses before reading the common timer
   __DSB();
   return Cy_TCPWM_Counter_GetCounter(TCPWM0, 0U);
 }
@@ -76,6 +78,7 @@ static bool RtLockAcquire(uint32_t core) {
 }
 
 static void RtLockRelease(uint32_t core) {
+  // publish shared-state changes before the other core can take the lock
   __DMB();
   IPC_STRUCT_Type* lock = Cy_IPC_Drv_GetIpcBaseAddress(RT_CLAIM_CHANNEL);
   if (Cy_IPC_Drv_LockRelease(lock, CY_IPC_NO_NOTIFICATION) !=
@@ -131,6 +134,7 @@ static void MarkClaimed(uint32_t job_id, uint32_t core) {
   job->state = kRtStateRunning;
   ++rt_shared.claimed_count;
   rt_shared.ready_mask &= ~(1UL << job_id);
+  // this estimate tracks unclaimed work, regardless of which core claims it
   if (rt_shared.remaining_m4_total >= job->est_ticks[0]) {
     rt_shared.remaining_m4_total -= job->est_ticks[0];
   } else {
@@ -139,6 +143,7 @@ static void MarkClaimed(uint32_t job_id, uint32_t core) {
 }
 
 static bool ExecuteFirOp(const RtJob* job, uint32_t core) {
+  // leave room after the output for the guard checked by the benchmark
   if (job->aux >= RT_MAX_FIR_PLANS || job->samples > 1024U || job->param < 0 ||
       job->input_offset > RT_FIR_POOL_SAMPLES ||
       job->samples > RT_FIR_POOL_SAMPLES - job->input_offset ||
@@ -148,6 +153,7 @@ static bool ExecuteFirOp(const RtJob* job, uint32_t core) {
       rt_shared.plans[job->aux].tap_count > FIR_MAX_TAPS) {
     return false;
   }
+  // halo samples should already exist before this job's input slice
   const uint32_t hist = (uint32_t)job->param;
   if (hist > job->input_offset ||
       (hist > 0U && hist >= rt_shared.plans[job->aux].tap_count)) {
@@ -177,6 +183,7 @@ static bool ExecuteReduceOp(uint32_t id, const RtJob* job) {
   if (job->aux >= RT_MAX_REDUCE_OUT) {
     return false;
   }
+  // DAG reduction reads each predecessor slice separately to skip its guard
   if (rt_shared.pred_count[id] > 0U) {
     uint32_t total = 0U;
     const uint32_t pstart = rt_shared.pred_start[id];
@@ -207,6 +214,7 @@ static bool ExecuteReduceOp(uint32_t id, const RtJob* job) {
   return true;
 }
 
+// either core can finish a producer, so dependency updates share one lock
 static void PropagateDependencies(uint32_t id, RtJob* job, uint32_t core) {
   const bool use_lock =
       (rt_shared.policy != kRtPolicyM0Only &&
@@ -216,6 +224,7 @@ static void PropagateDependencies(uint32_t id, RtJob* job, uint32_t core) {
   }
   ++rt_shared.lock_acquires[core];
 
+  // mark this consumer finished, keep buffers allocated for the batch
   const uint32_t pstart = rt_shared.pred_start[id];
   const uint32_t pcount = rt_shared.pred_count[id];
   for (uint32_t k = 0U; k < pcount; ++k) {
@@ -237,12 +246,14 @@ static void PropagateDependencies(uint32_t id, RtJob* job, uint32_t core) {
       continue;
     }
     --sjob->remaining_deps;
+    // a consumer becomes ready only after its last producer finishes
     if (sjob->remaining_deps == 0U) {
       if (rt_shared.pending_deps_jobs > 0U) {
         --rt_shared.pending_deps_jobs;
       }
       rt_shared.ready_mask |= (1UL << sid);
       if (rt_shared.policy == kRtPolicySteal) {
+        // keep new work on the producing core when its capabilities allow it
         uint32_t target = IsEligible(sid, core) ? core : (1U - core);
         const uint32_t tail = rt_shared.q_tail[target];
         if (tail < RT_MAX_JOBS) {
@@ -336,11 +347,13 @@ static void ExecuteJob(uint32_t id, uint32_t core) {
     return;
   }
 
+  // the trace ends before completion bookkeeping and dependency updates
   if (rt_shared.trace != 0U) {
     RtDmb();
     job->end_tick = RtNowTicks();
   }
 
+  // make output writes visible before publishing completion to the other core
   RtDmb();
   job->state = kRtStateDone;
   ++rt_shared.completed[core];
@@ -372,6 +385,7 @@ void RtLoadAotPlan(const uint8_t* m4_jobs, uint32_t m4_count,
   rt_shared.m0_skipped = (m0_count == 0U) ? 1U : 0U;
 }
 
+// reset execution metadata while keeping the prepared inputs and job layout
 void RtResetBatchState(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
                        uint32_t thresh_k4, uint32_t thresh_k0, uint32_t trace) {
   rt_shared.policy = policy;
@@ -433,6 +447,7 @@ static void PlanStaticAssignment(void) {
   }
 
   if (rt_shared.has_deps != 0U) {
+    // schedule long dependency chains first so later stages can start sooner
     ComputeUpwardRanks();
     for (uint32_t i = 1U; i < n; ++i) {
       const uint8_t key = order[i];
@@ -450,6 +465,7 @@ static void PlanStaticAssignment(void) {
       order[pos] = key;
     }
   } else {
+    // for independent jobs, place the longest estimated jobs first
     for (uint32_t i = 1U; i < n; ++i) {
       const uint8_t key = order[i];
       const RtJob* kj = &rt_shared.jobs[key];
@@ -488,6 +504,7 @@ static void PlanStaticAssignment(void) {
       if (!IsEligible(j, c)) {
         continue;
       }
+      // start after both this core and all of the job's inputs are ready
       uint32_t pred_ready = 0U;
       if (rt_shared.has_deps != 0U) {
         const uint32_t pstart = rt_shared.pred_start[j];
@@ -495,6 +512,7 @@ static void PlanStaticAssignment(void) {
         for (uint32_t k = 0U; k < pcount; ++k) {
           const uint32_t pid = rt_shared.pred_edges[pstart + k];
           uint32_t ready_t = pred_finish[pid];
+          // charge the handoff estimate when producer and consumer differ
           if (pred_core[pid] != c) {
             ready_t += rt_shared.handoff_cost_ticks;
           }
@@ -503,6 +521,7 @@ static void PlanStaticAssignment(void) {
           }
         }
       }
+      // waking M0+ is a once-per-batch cost, charged to its first job
       const uint32_t coord = (c == 1U && rt_shared.q_tail[1] == 0U)
                                  ? rt_shared.wake_cost_ticks
                                  : 0U;
@@ -511,6 +530,7 @@ static void PlanStaticAssignment(void) {
       finish[c] = start + job->est_ticks[c] + coord;
     }
 
+    // keep ties on M4 so an equal estimate does not trigger extra offloading
     const uint32_t best_c = (finish[0] <= finish[1]) ? 0U : 1U;
     const uint32_t tail = rt_shared.q_tail[best_c];
     rt_shared.queue_items[best_c][tail] = (uint8_t)j;
@@ -520,6 +540,7 @@ static void PlanStaticAssignment(void) {
     pred_core[j] = (uint8_t)best_c;
   }
 
+  // no M0+ jobs planned, leave that core asleep
   if (rt_shared.q_tail[1] == 0U) {
     rt_shared.m0_skipped = 1U;
   }
@@ -541,6 +562,8 @@ static void InitStealDeques(void) {
     }
   }
 
+  // only ready jobs enter the initial queues; producers unlock the rest
+  // split by job count here, without using execution-cost estimates
   const uint32_t m4_share = (m0_cap_count + 1U) / 2U;
   for (uint32_t i = 0U; i < m0_cap_count; ++i) {
     const uint32_t target = (i < m4_share) ? 0U : 1U;
@@ -561,6 +584,8 @@ static void PrepareCostAware(void) {
     return;
   }
 
+  // compute affinities once on M4 instead of doing this under the claim lock
+  // a larger ratio means the job is relatively more expensive on M0+
   uint32_t ratio[RT_MAX_JOBS];
   uint32_t total_m4 = 0U;
   uint32_t min_m0_plus_wake = UINT32_MAX;
@@ -568,6 +593,7 @@ static void PrepareCostAware(void) {
     const uint32_t e4 = rt_shared.jobs[j].est_ticks[0];
     const uint32_t e0 = rt_shared.jobs[j].est_ticks[1];
     const uint32_t denom = (e4 > 0U) ? e4 : 1U;
+    // avoid overflow
     if (e0 < (1U << 22U)) {
       ratio[j] = (e0 << 10U) / denom;
     } else {
@@ -583,6 +609,7 @@ static void PrepareCostAware(void) {
     rt_shared.queue_items[0][j] = (uint8_t)j;
   }
 
+  // skip offloading if even the cheapest M0+ job or coordination costs lose
   if (min_m0_plus_wake >= total_m4 ||
       total_m4 <=
           rt_shared.wake_cost_ticks + (n * rt_shared.claim_cost_ticks) / 2U) {
@@ -590,6 +617,7 @@ static void PrepareCostAware(void) {
     return;
   }
 
+  // M4 prefers critical chains, then jobs with the largest M0+ slowdown
   for (uint32_t i = 1U; i < n; ++i) {
     const uint8_t k4 = rt_shared.queue_items[0][i];
     const uint32_t kr4 = ratio[k4];
@@ -617,6 +645,7 @@ static void PrepareCostAware(void) {
     rt_shared.queue_items[0][p4] = k4;
   }
 
+  // these are preference lists, not ownership
   if (rt_shared.has_deps == 0U) {
     for (uint32_t i = 0U; i < n; ++i) {
       rt_shared.queue_items[1][i] = rt_shared.queue_items[0][n - 1U - i];
@@ -625,6 +654,7 @@ static void PrepareCostAware(void) {
     for (uint32_t i = 0U; i < n; ++i) {
       rt_shared.queue_items[1][i] = (uint8_t)i;
     }
+    // M0+ prefers low slowdown ratios, then shorter M0+ execution times
     for (uint32_t i = 1U; i < n; ++i) {
       const uint8_t k0 = rt_shared.queue_items[1][i];
       const uint32_t kr0 = ratio[k0];
@@ -654,6 +684,8 @@ static void PrepareCostAware(void) {
   rt_shared.q_tail[0] = n;
   rt_shared.q_tail[1] = n;
 
+  // quickly preview whether offloading can beat M4-only execution
+  // this preview omits dependency release times and concurrent SRAM contention
   uint8_t sim_done[RT_MAX_JOBS];
   memset(sim_done, 0, n);
   uint32_t avail4 = 0U;
@@ -699,6 +731,7 @@ static void PrepareCostAware(void) {
     }
   }
 
+  // use the preview only as a gate; ready-job claims still happen at runtime
   const uint32_t est_par = (taken0 > 0U && avail0 > avail4) ? avail0 : avail4;
   if (taken0 == 0U || est_par >= total_m4) {
     rt_shared.m0_skipped = 1U;
@@ -734,6 +767,7 @@ bool RtM4PrepareAndStart(uint32_t generation, bool* woke_m0_out) {
     wake_m0 = (rt_shared.q_tail[1] > 0U);
   }
 
+  // finish preparing shared state before publishing the new batch number
   RtDmb();
   rt_shared.epoch = generation;
   RtDmb();
@@ -749,6 +783,7 @@ bool RtM4PrepareAndStart(uint32_t generation, bool* woke_m0_out) {
   return true;
 }
 
+// claim the first ready compatible job, then compute outside the lock
 static void RunGreedyLoop(uint32_t core) {
   for (;;) {
     if (!RtLockAcquire(core)) {
@@ -786,6 +821,7 @@ static void RunGreedyLoop(uint32_t core) {
   }
 }
 
+// disjoint lists avoid claim locks, DAG completion still updates shared state
 static void RunStaticLoop(uint32_t core) {
   if (rt_shared.m0_skipped != 0U && core == 1U) {
     return;
@@ -796,6 +832,7 @@ static void RunStaticLoop(uint32_t core) {
     RtJob* job = &rt_shared.jobs[id];
     if (rt_shared.has_deps != 0U) {
       uint32_t spins = 0U;
+      // another core may still be producing this fixed-list job's input
       while (job->remaining_deps > 0U) {
         RtDmb();
         RtNop();
@@ -824,6 +861,8 @@ static void RunStaticLoop(uint32_t core) {
   }
 }
 
+// take from the front locally, or steal compatible work from the peer's back
+// both paths use the same lock because queue positions can change on either core
 static void RunStealLoop(uint32_t core) {
   const uint32_t other = 1U - core;
   for (;;) {
@@ -893,6 +932,7 @@ static void RunStealLoop(uint32_t core) {
 
 static void RunCostAwareLoop(uint32_t core) {
   if (rt_shared.m0_skipped != 0U) {
+    // a rejected offload plan runs directly on M4 without per-job claim locks
     if (core == 1U) {
       return;
     }
@@ -933,6 +973,7 @@ static void RunCostAwareLoop(uint32_t core) {
     if (picked != RT_NO_JOB && core == 1U) {
       const uint32_t t_now = RtNowTicks();
       const int32_t m4_active = (int32_t)(rt_shared.m4_active_est_end - t_now);
+      // compare against M4's active job plus all still-unclaimed work
       const uint32_t rem_m4 = (m4_active > 0 ? (uint32_t)m4_active : 0U) +
                               rt_shared.remaining_m4_total;
       const uint32_t m0_finish =
@@ -952,6 +993,7 @@ static void RunCostAwareLoop(uint32_t core) {
     }
 
     const bool all_claimed = (rt_shared.claimed_count >= rt_shared.job_count);
+    // pending dependencies can still unlock lighter work for M0+
     const bool pending_deps = (rt_shared.pending_deps_jobs > 0U);
     const bool more_for_me =
         (picked != RT_NO_JOB) ||
@@ -1017,6 +1059,7 @@ bool RtNotifyWorker(uint32_t epoch) {
 }
 
 bool RtWorkerFinished(uint32_t epoch) {
+  // wait for both the worker's completion marker and release of its IPC channel
   if (Cy_IPC_Drv_IsLockAcquired(
           Cy_IPC_Drv_GetIpcBaseAddress(RT_NOTIFY_CHANNEL))) {
     return false;
@@ -1032,6 +1075,7 @@ static volatile uint32_t pending = 0U;
 static uint32_t last_epoch = 0U;
 
 static void WorkerInterrupt(void) {
+  // the interrupt records pending work, foreground loop runs the jobs
   Cy_IPC_Drv_ClearInterrupt(Cy_IPC_Drv_GetIntrBaseAddr(RT_INTERRUPT), 0U,
                             1UL << RT_NOTIFY_CHANNEL);
   ++rworker_interrupts;
@@ -1074,6 +1118,7 @@ static void RunMessage(void) {
     return;
   }
   __DMB();
+  // reject old or mismatched notifications before reusing the shared buffers
   if (epoch <= last_epoch || epoch != rt_shared.epoch ||
       rt_shared.job_count > RT_MAX_JOBS ||
       rt_shared.policy == kRtPolicyM4Only ||
@@ -1087,6 +1132,7 @@ static void RunMessage(void) {
     last_epoch = epoch;
     RtRunCore(1U);
   }
+  // publish completion before releasing the notification channel back to M4
   __DMB();
   if (Cy_IPC_Drv_LockRelease(notify, CY_IPC_NO_NOTIFICATION) !=
       CY_IPC_DRV_SUCCESS) {
@@ -1096,6 +1142,7 @@ static void RunMessage(void) {
 
 void RtWorkerLoop(void) {
   for (;;) {
+    // keep the pending check and sleep together so a wakeup is not missed
     __disable_irq();
     if (pending == 0U) {
       __DSB();
