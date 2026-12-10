@@ -102,3 +102,96 @@ void fir_filter_dsp(const fir_plan_t *plan, const int16_t *restrict input,
         output[n] = sum;
     }
 }
+
+static int32_t dot_scalar_signed(const int16_t *input, const int16_t *coefficients,
+                                 ptrdiff_t n, size_t count)
+{
+    int32_t sum = 0;
+    for (size_t k = 0U; k < count; ++k)
+    {
+        sum += (int32_t)input[n - (ptrdiff_t)k] * coefficients[k];
+    }
+    return sum;
+}
+
+void fir_filter_halo_scalar(const fir_plan_t *plan, const int16_t *restrict input,
+                            size_t history_len, int32_t *restrict output,
+                            size_t sample_count)
+{
+    if (sample_count == 0U)
+    {
+        return;
+    }
+    const size_t taps = plan->tap_count;
+    const size_t h = (history_len < taps - 1U) ? history_len : (taps - 1U);
+    const size_t need = (taps - 1U) - h;
+    const size_t startup = (sample_count < need) ? sample_count : need;
+    size_t n = 0U;
+    for (; n < startup; ++n)
+    {
+        output[n] = dot_scalar_signed(input, plan->coefficients, (ptrdiff_t)n, n + h + 1U);
+    }
+    for (; n < sample_count; ++n)
+    {
+        output[n] = dot_scalar_signed(input, plan->coefficients, (ptrdiff_t)n, taps);
+    }
+}
+
+void fir_filter_halo_dsp(const fir_plan_t *plan, const int16_t *restrict input,
+                         size_t history_len, int32_t *restrict output,
+                         size_t sample_count)
+{
+    if (sample_count == 0U)
+    {
+        return;
+    }
+    const size_t taps = plan->tap_count;
+    const size_t h = (history_len < taps - 1U) ? history_len : (taps - 1U);
+    const size_t need = (taps - 1U) - h;
+    const size_t startup = (sample_count < need) ? sample_count : need;
+    const int16_t *c = plan->coefficients;
+    size_t n = 0U;
+    for (; n < startup; ++n)
+    {
+        output[n] = dot_scalar_signed(input, c, (ptrdiff_t)n, n + h + 1U);
+    }
+    for (; sample_count - n >= 4U; n += 4U)
+    {
+        int32_t a = 0, b = 0, d = 0, e = 0;
+        size_t k = 0U;
+        for (; k + 1U < taps; k += 2U)
+        {
+            const ptrdiff_t base = (ptrdiff_t)n - (ptrdiff_t)k;
+            a = mac_pair(input + base - 1, c + k, a);
+            b = mac_pair(input + base, c + k, b);
+            d = mac_pair(input + base + 1, c + k, d);
+            e = mac_pair(input + base + 2, c + k, e);
+        }
+        if (k < taps)
+        {
+            const ptrdiff_t base = (ptrdiff_t)n - (ptrdiff_t)k;
+            a += (int32_t)input[base] * c[k];
+            b += (int32_t)input[base + 1] * c[k];
+            d += (int32_t)input[base + 2] * c[k];
+            e += (int32_t)input[base + 3] * c[k];
+        }
+        output[n] = a;
+        output[n + 1U] = b;
+        output[n + 2U] = d;
+        output[n + 3U] = e;
+    }
+    for (; n < sample_count; ++n)
+    {
+        int32_t sum = 0;
+        size_t k = 0U;
+        for (; k + 1U < taps; k += 2U)
+        {
+            sum = mac_pair(input + (ptrdiff_t)n - (ptrdiff_t)k - 1, c + k, sum);
+        }
+        if (k < taps)
+        {
+            sum += (int32_t)input[(ptrdiff_t)n - (ptrdiff_t)k] * c[k];
+        }
+        output[n] = sum;
+    }
+}

@@ -32,4 +32,15 @@ void fir_filter_scalar(const fir_plan_t *plan, const int16_t *input,
 void fir_filter_dsp(const fir_plan_t *plan, const int16_t *input,
                     int32_t *output, size_t sample_count);
 
+/* Overlap-save halo variants: caller provides history_len valid samples
+ * immediately before input (i.e. input[-history_len .. -1]). Only the first
+ * max(0, (taps - 1) - min(history_len, taps - 1)) outputs use zero-padded startup;
+ * all subsequent samples run the full tap window continuously across chunks. */
+void fir_filter_halo_scalar(const fir_plan_t *plan, const int16_t *input,
+                            size_t history_len, int32_t *output,
+                            size_t sample_count);
+void fir_filter_halo_dsp(const fir_plan_t *plan, const int16_t *input,
+                         size_t history_len, int32_t *output,
+                         size_t sample_count);
+
 #endif

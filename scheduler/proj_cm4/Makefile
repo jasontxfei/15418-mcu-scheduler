@@ -83,7 +83,7 @@ VFP_SELECT=
 #
 # NOTE: Includes and defines should use the INCLUDES and DEFINES variable
 # above.
-CFLAGS=$(BENCH_OPT)
+CFLAGS=$(BENCH_OPT) -ffp-contract=off
 
 # Additional / custom C++ compiler flags.
 #

@@ -19,4 +19,14 @@ void threshold_fast(const int32_t *input, uint8_t *output,
  * sample_count == 0 returns 0 without dereferencing mask. */
 uint32_t mask_reduce_count(const uint8_t *mask, size_t sample_count);
 
+/* 2nd-order Butterworth low-pass IIR biquad in IEEE-754 single precision,
+ * storing raw float bit patterns into output_bits. Exercises Cortex-M4 HW FPU
+ * vs. Cortex-M0+ soft-float (-ffp-contract=off guarantees bit-exact parity). */
+void fp32_biquad_i16_to_bits(const int16_t *input, int32_t *output_bits,
+                             size_t sample_count);
+
+/* Copies int16_t inputs into int32_t output[0 .. sample_count - 1] and sorts
+ * them in ascending order via insertion sort (data-dependent control flow). */
+void sort_i16_to_i32(const int16_t *input, int32_t *output, size_t sample_count);
+
 #endif
