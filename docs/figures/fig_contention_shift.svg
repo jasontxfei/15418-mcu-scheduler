@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 405" width="880" height="405" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+  <rect x="0" y="0" width="880" height="405" fill="#ffffff"/>
+  <!-- Legend -->
+  <rect x="110" y="12" width="12" height="10" rx="2" fill="#94a3b8"/>
+  <text x="127" y="21" font-size="10.2" fill="#1e293b">Solo-speed model</text>
+  <rect x="265" y="12" width="12" height="10" rx="2" fill="#d97706"/>
+  <text x="282" y="21" font-size="10.2" fill="#1e293b">On-board plan (37 us)</text>
+  <rect x="420" y="12" width="12" height="10" rx="2" fill="#ea580c"/>
+  <text x="437" y="21" font-size="10.2" fill="#1e293b">M4 under overlap (+10.9% bus slowdown)</text>
+  <rect x="210" y="31" width="12" height="10" rx="2" fill="#0d9488"/>
+  <text x="227" y="40" font-size="10.2" fill="#1e293b">Solo tail / Static M0+</text>
+  <rect x="425" y="31" width="12" height="10" rx="2" fill="#2563eb"/>
+  <text x="442" y="40" font-size="10.2" fill="#1e293b">AOT solo tail / +5th M0+ job</text>
+  <line x1="697.3" y1="76" x2="697.3" y2="365" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="703.3" y="94" text-anchor="start" font-size="9.5" font-weight="700" fill="#dc2626">Solo M4: 1583 us</text>
+  <text x="16" y="68" font-size="11.5" font-weight="700" fill="#0f172a">A. What On-Board static Predicts (Ignores Contention -&gt; Splits 28 M4 / 4 M0+)</text>
+  <line x1="112.0" y1="78" x2="112.0" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="204.4" y1="78" x2="204.4" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="296.8" y1="78" x2="296.8" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="389.3" y1="78" x2="389.3" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="481.7" y1="78" x2="481.7" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="574.1" y1="78" x2="574.1" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="666.5" y1="78" x2="666.5" y2="134" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="104" y="95" text-anchor="end" font-size="10.2" fill="#334155">Pred. M4 (28)</text>
+  <rect x="112.0" y="82" width="444.4" height="17" rx="2" fill="#cbd5e1" stroke="#64748b" stroke-width="0.8"/>
+  <text x="334.2" y="94" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1e293b">28 FIR jobs at solo speed = 1202 us</text>
+  <text x="104" y="122" text-anchor="end" font-size="10.2" fill="#334155">Pred. M0+ (4)</text>
+  <rect x="115.0" y="109" width="365.1" height="17" rx="2" fill="#cbd5e1" stroke="#64748b" stroke-width="0.8"/>
+  <text x="297.5" y="121" text-anchor="middle" font-size="9.5" font-weight="600" fill="#1e293b">Wake (8) + 4 jobs = 995 us</text>
+  <rect x="480.0" y="109" width="76.4" height="17" rx="2" fill="#f8fafc" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/>
+  <text x="562.4" y="115" font-size="9" font-weight="600" fill="#475569">Gap 207 us (&lt; 247 us)</text>
+  <text x="562.4" y="126" font-size="9" font-weight="600" fill="#475569">stops at 4 M0+ jobs</text>
+  <text x="16" y="162" font-size="11.5" font-weight="700" fill="#0f172a">B. What Happens on Silicon (static, 28 M4 / 4 M0+ Traced)</text>
+  <line x1="112.0" y1="172" x2="112.0" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="204.4" y1="172" x2="204.4" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="296.8" y1="172" x2="296.8" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="389.3" y1="172" x2="389.3" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="481.7" y1="172" x2="481.7" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="574.1" y1="172" x2="574.1" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="666.5" y1="172" x2="666.5" y2="232" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="104" y="191" text-anchor="end" font-size="10.2" fill="#334155">Static M4 (28)</text>
+  <rect x="112.0" y="177" width="13.7" height="18" fill="#d97706" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="125.7" y="177" width="20.4" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="146.4" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="166.6" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="187.0" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="207.3" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="227.7" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="248.0" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="268.2" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="288.6" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="309.0" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="329.4" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="349.7" y="177" width="19.9" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="370.0" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="390.3" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="410.7" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="431.0" y="177" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="451.3" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="471.7" y="177" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="492.1" y="177" width="19.4" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="511.8" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="530.5" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="549.2" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="567.9" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="586.6" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="605.3" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="624.0" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="642.7" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="661.4" y="177" width="18.4" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.4"/>
+  <text x="730.0" y="190" font-size="10.5" font-weight="700" fill="#0d9488">1543 us (1.03x)</text>
+  <text x="104" y="219" text-anchor="end" font-size="10.2" fill="#334155">Static M0+ (4)</text>
+  <rect x="127.1" y="205" width="93.6" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="221.5" y="205" width="93.7" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="316.0" y="205" width="93.6" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="410.5" y="205" width="93.7" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="504.1" y="205" width="175.6" height="18" rx="2" fill="#fff7ed" stroke="#ea580c" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="592.0" y="217.5" text-anchor="middle" font-size="9" font-weight="700" fill="#c2410c">475 us idle (5th job fits!)</text>
+  <text x="730.0" y="217.5" font-size="9.2" fill="#475569">+37 us plan, 19 jobs slowed</text>
+  <text x="16" y="260" font-size="11.5" font-weight="700" fill="#0f172a">C. Contention-Aware Host AOT (static_aot, 27 M4 / 5 M0+ Traced)</text>
+  <line x1="112.0" y1="270" x2="112.0" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="204.4" y1="270" x2="204.4" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="296.8" y1="270" x2="296.8" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="389.3" y1="270" x2="389.3" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="481.7" y1="270" x2="481.7" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="574.1" y1="270" x2="574.1" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="666.5" y1="270" x2="666.5" y2="355" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="104" y="289" text-anchor="end" font-size="10.2" fill="#334155">AOT M4 (27)</text>
+  <rect x="112.0" y="275" width="20.3" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="132.7" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="153.0" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="173.3" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="193.6" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="214.0" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="234.3" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="254.6" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="274.9" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="295.3" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="315.7" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="336.0" y="275" width="19.9" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="356.3" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="376.6" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="397.0" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="417.3" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="437.7" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="458.0" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="478.4" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="498.8" y="275" width="20.0" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="519.1" y="275" width="19.9" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="539.3" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="559.7" y="275" width="20.1" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="580.1" y="275" width="18.9" height="18" fill="#ea580c" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="599.2" y="275" width="18.4" height="18" fill="#2563eb" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="617.9" y="275" width="18.4" height="18" fill="#2563eb" stroke="#ffffff" stroke-width="0.4"/>
+  <rect x="636.6" y="275" width="18.4" height="18" fill="#2563eb" stroke="#ffffff" stroke-width="0.4"/>
+  <text x="730.0" y="288" font-size="10.5" font-weight="700" fill="#2563eb">1477 us (1.07x, -67 us)</text>
+  <text x="104" y="317" text-anchor="end" font-size="10.2" fill="#334155">AOT M0+ (5)</text>
+  <rect x="113.4" y="303" width="93.6" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="207.8" y="303" width="93.7" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="302.3" y="303" width="93.6" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="396.8" y="303" width="93.7" height="18" fill="#0d9488" stroke="#ffffff" stroke-width="0.5"/>
+  <rect x="491.3" y="303" width="93.6" height="18" fill="#2563eb" stroke="#ffffff" stroke-width="0.5"/>
+  <text x="538.1" y="315.5" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff">+5th job</text>
+  <rect x="584.9" y="303" width="70.1" height="18" rx="2" fill="#eff6ff" stroke="#3b82f6" stroke-width="1" stroke-dasharray="4,2"/>
+  <text x="620.0" y="336" text-anchor="middle" font-size="9.2" font-weight="600" fill="#1d4ed8">190 us idle (-60%)</text>
+  <text x="730.0" y="316" font-size="9.2" fill="#475569">0 us plan, 97% of ceiling</text>
+  <text x="112.0" y="370" text-anchor="middle" font-size="9.5" fill="#475569">0 us</text>
+  <text x="204.4" y="370" text-anchor="middle" font-size="9.5" fill="#475569">250 us</text>
+  <text x="296.8" y="370" text-anchor="middle" font-size="9.5" fill="#475569">500 us</text>
+  <text x="389.3" y="370" text-anchor="middle" font-size="9.5" fill="#475569">750 us</text>
+  <text x="481.7" y="370" text-anchor="middle" font-size="9.5" fill="#475569">1000 us</text>
+  <text x="574.1" y="370" text-anchor="middle" font-size="9.5" fill="#475569">1250 us</text>
+  <text x="666.5" y="370" text-anchor="middle" font-size="9.5" fill="#475569">1500 us</text>
+  <text x="417.0" y="392" text-anchor="middle" font-size="10.5" font-weight="600" fill="#334155">Elapsed Time from Batch Start (microseconds)</text>
+</svg>

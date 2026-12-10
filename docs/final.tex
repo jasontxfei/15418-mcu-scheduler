@@ -440,6 +440,16 @@ Relating sustained memory bandwidth to execution time explains four physical beh
   \item \textbf{Compute-per-Byte \& Operator Fusion:} Kernels that perform more arithmetic per byte written absorb contention best: 32-tap FIR (\texttt{fir\_32x64\_t32}) reaches $1.07\times$ (\textbf{97\%} of its physical ceiling), whereas 8-tap FIR (\texttt{fir\_32x64\_t8}, with four times fewer operations per write) peaks at $0.99\times$. Similarly, pipelined DAGs (\texttt{dag\_12ch\_fir\_thresh}, $0.99\times$) write intermediate filter outputs out to shared memory and immediately read them back, motivating operator fusion in future work.
 \end{itemize}
 
+\paragraph{Why Asymmetric Bus Contention Shifts Work \emph{Onto} M0+.}
+A counterintuitive consequence of asymmetric shared-bus contention ($+10.9\%$ slowdown on M4 vs.\ $+4.0\%$ on M0+) is that contention-aware \texttt{static\_aot} actually offloads \emph{more} tasks to the slower M0+ core than contention-blind \texttt{static} does (Figure~\ref{fig:contshift}). On 32 identical FIR blocks (\texttt{fir\_32x64\_t32}, 150/75\,MHz), on-board \texttt{static} assumes both cores run at full solo speed, predicts M4 will finish 28 jobs in $1202\,\mu$s, and stops offloading after 4 M0+ jobs because the remaining $207\,\mu$s gap cannot fit a $247\,\mu$s M0+ block. On silicon, however, concurrent SRAM access stretches M4's overlapped jobs from $49.8\,\mu$s to $54.2\,\mu$s each while adding $37\,\mu$s of planning overhead, leaving M0+ sitting idle for $475\,\mu$s at the end. Because \texttt{static\_aot} models that asymmetric stretch ahead of time, it shifts a fifth job onto M0+ ($27/5$), cutting M0+'s idle tail by 60\% and finishing $67\,\mu$s faster ($1.07\times$, \textbf{97\%} of the physical limit); the same mechanism shifts \texttt{mixed\_fp32\_12\_thresh\_12} from $15/9$ to $14/10$.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{\input{figures/fig_contention_shift.tex}}
+\caption{Why asymmetric shared-SRAM contention causes host AOT scheduling to assign \emph{more} work to M0+ (\texttt{fir\_32x64\_t32}, 150/75\,MHz). Contention-blind \texttt{static} expects a $207\,\mu$s gap and stops at 4 M0+ jobs, but real bus contention stretches M4 so M0+ finishes $475\,\mu$s early. Modeling this asymmetry lets \texttt{static\_aot} shift a fifth job to M0+ and cut total runtime by $67\,\mu$s.}
+\label{fig:contshift}
+\end{figure}
+
 \subsection{Comparison Against the Theoretical Best Achievable}
 How close do our schedulers get to the physical throughput limits of PSoC~6? Suppose M0+ is $R$ times slower than M4 when running alone on a workload ($R = T_{\text{M0+}}/T_{\text{M4}}$). Without bus interference, adding M0+ would yield at most an ideal speedup of $1 + 1/R$. Including our directly measured shared-memory contention slowdowns---M4's slowdown factor $\alpha_4$ ($10.9\text{--}15.4\%$) and M0+'s slowdown factor $\alpha_0$ ($\sim 4\%$)---the physical throughput ceiling tightens to the sum of both cores' contended speeds:
 \begin{equation}
