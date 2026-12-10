@@ -46,7 +46,7 @@
 \begin{document}
 
 \begin{center}
-{\LARGE \textbf{Workload- and Memory-Aware Scheduler\\for Heterogeneous Embedded MCU Cores}}\\[0.35em]
+{\LARGE \textbf{Workload- and Memory-Aware Scheduler\\for Heterogeneous Embedded Microcontroller Cores}}\\[0.35em]
 {\large 15-418 Final Report}\\[0.45em]
 Jason Tang (\texttt{jasont2}) \quad Catherine Li (\texttt{catheri5})\\
 December 10, 2026
@@ -56,118 +56,157 @@ December 10, 2026
 \textbf{GitHub Repository:} \url{https://github.com/jasontxfei/15418-mcu-scheduler}
 
 \section{Summary}
-Heterogeneous embedded microcontrollers such as the Infineon PSoC~6 pair a fast application core (Cortex-M4F) with a lightweight companion core (Cortex-M0+) sharing a single SRAM bank without an OS scheduler. Typically, M0+ sits idle between radio or housekeeping events while M4 absorbs signal-processing bursts. We built a bounded dual-core C task runtime (\texttt{15,856\,B} shared SRAM) and evaluated six scheduling policies---ranging from sequential execution and central/work-stealing queues to online cost-aware planning and an XLA-inspired ahead-of-time (AOT) contention-aware compiler---across 18 workloads (\textbf{5,074 verified hardware batches and 84,197 job executions per clock sweep}) at 150/75\,MHz and 100/100\,MHz.
+Heterogeneous embedded Microcontroller Units (MCUs) such as the Infineon PSoC~6 pair a fast application core (ARM Cortex-M4) with a lightweight companion core (ARM Cortex-M0+) sharing a single Static Random-Access Memory (SRAM) bank without an Operating System (OS) scheduler. In typical embedded deployments, M0+ sits idle between radio or housekeeping events while M4 executes signal-processing bursts alone. We built a bounded dual-core C task runtime (using 15,856\,B of shared SRAM) and evaluated six scheduling policies---from sequential execution and central or work-stealing queues to online cost-aware planning and an Accelerated Linear Algebra (XLA)-inspired Ahead-of-Time (AOT) compiler---across 18 workloads (\textbf{5,074 verified hardware batches and 84,197 task executions per clock sweep}) at 150/75\,MHz and 100/100\,MHz.
 
-Direct hardware contention measurements show that concurrent M0+ SRAM traffic slows M4 DSP filtering by $10.9\text{--}15.4\%$, tightening the theoretical 150/75\,MHz DSP FIR speedup ceiling to $1.10\times$. When job costs are predictable, \texttt{static\_aot} captures $\sim 97\%$ of this physical ceiling on dense FIR ($1.07\times$), reaches $1.11\times$ on mixed FP32+Threshold ($7.5\times$ faster than \texttt{greedy}), $1.05\times$ on continuous halo FIR, and $1.02\times$ on a 21-job DAG ($1.12\text{--}1.40\times$ at 100/100\,MHz). Conversely, when runtime varies unpredictably---under $4\times$ injected estimation errors or organic data-dependent sorting---dynamic \texttt{greedy} ($1.30\times$ at 150/75\,MHz) and \texttt{steal} ($1.68\times$ at 100/100\,MHz, $\sim 95\%$ of the $1.76\times$ physical ceiling) outperform static schedules.
+Direct hardware measurements show that concurrent M0+ memory traffic slows M4 Digital Signal Processing (DSP) filtering by $10.9\text{--}15.4\%$, tightening the physical 150/75\,MHz Finite Impulse Response (FIR) speedup ceiling to $1.10\times$. When task costs are predictable, our AOT contention-aware policy (\texttt{static\_aot}) captures roughly $97\%$ of that physical limit on dense FIR ($1.07\times$), reaches $1.11\times$ on mixed Single-Precision Floating-Point (FP32) and Thresholding ($7.5\times$ faster than \texttt{greedy}), $1.05\times$ on continuous stream filtering, and $1.02\times$ on a 21-task Directed Acyclic Graph (DAG) ($1.12\text{--}1.40\times$ at 100/100\,MHz). Conversely, when runtime varies unpredictably---under injected cost errors or data-dependent sorting---dynamic \texttt{greedy} ($1.30\times$ at 150/75\,MHz) and work-stealing \texttt{steal} ($1.68\times$ at 100/100\,MHz, $95\%$ of the $1.76\times$ physical limit) outperform static plans.
 
-\section{Background, Motivation, and Project Overview}
+\section{Background, Motivation, and Workloads}
 
 \subsection{Target Hardware and Typical Use Cases}
-Our platform is the Infineon \texttt{CY8CPROTO-063-BLE} (PSoC~6), a representative heterogeneous dual-core microcontroller used in battery-powered IoT endpoints, wearables, Bluetooth Low Energy (BLE) sensor hubs, and always-on edge audio/IMU processing:
+Our platform is the Infineon \texttt{CY8CPROTO-063-BLE} (PSoC~6), a dual-core MCU commonly deployed in battery-powered Internet of Things (IoT) endpoints, wearables, Bluetooth Low Energy (BLE) sensor hubs, and always-on edge audio and Inertial Measurement Unit (IMU) processing:
 \begin{itemize}
-  \item \textbf{Cortex-M4 (ARMv7E-M):} Application processor up to 150\,MHz with single-precision hardware FPU (\texttt{FPv4-SP-D16}) and \texttt{SMLADX} dual-16-bit DSP MAC instructions, backed by 254\,KiB private SRAM (\texttt{30,888\,B .text} compiled).
-  \item \textbf{Cortex-M0+ (ARMv6-M):} Ultra-low-power controller limited to 100\,MHz, 32\,KiB flash (\texttt{23,108\,B .text} compiled), and 16\,KiB private SRAM, with no DSP instructions, no hardware FPU (software-emulated float), and no 64-bit multiply.
-  \item \textbf{Clock-Tree Constraints \& Operating Points:} Both cores divide a single root clock \texttt{CLK\_HF0} ($\le 150$\,MHz): $\text{M4} = \texttt{CLK\_HF0}/\text{fast\_div}$ and $\text{M0+} = \texttt{CLK\_PERI} = \texttt{CLK\_HF0}/\text{peri\_div}$ ($\le 100$\,MHz). Maximizing M4 sets \texttt{CLK\_HF0} $=150$\,MHz with $\text{peri\_div}=2$, yielding \textbf{150/75\,MHz}; maximizing M0+ and the peripheral bus sets \texttt{CLK\_HF0} $=100$\,MHz with $\text{peri\_div}=1$, yielding \textbf{100/100\,MHz} (isolating pure ISA asymmetry at equal clocks). Any frequency in $[101, 149]$\,MHz still forces $\text{peri\_div}\ge 2$ and is strictly dominated by 150/75\,MHz.
-  \item \textbf{Shared Resources:} A single shared SRAM bank (holding our \texttt{16\,KiB .runtime\_shared} arena at \texttt{0x08043800}), hardware Inter-Processor Communication (IPC) channels for interrupts and spinlocks, and a shared 32-bit \texttt{TCPWM0} timer.
+  \item \textbf{Cortex-M4 (Coordinator + Fast Worker):} Main application core running up to 150\,MHz with a hardware Floating-Point Unit (FPU) and specialized DSP instructions, backed by 254\,KB of private SRAM (30.9\,KB compiled code).
+  \item \textbf{Cortex-M0+ (Companion Worker):} Ultra-low-power controller capped at 100\,MHz with 32\,KB of flash (23.1\,KB compiled code) and 16\,KB of private SRAM. It has no DSP extensions and no hardware FPU, so all floating-point arithmetic is emulated in software.
+  \item \textbf{Clock-Tree Constraints and Operating Points:} Both cores derive their clocks by dividing a single 150\,MHz root oscillator by integer factors, while M0+ and the shared peripheral bus cannot exceed 100\,MHz. Setting M4 to its full 150\,MHz therefore forces M0+ down to at most $150/2 = 75$\,MHz (\textbf{150/75\,MHz}), whereas running M0+ at its maximum 100\,MHz limits M4 to \textbf{100/100\,MHz} (which usefully isolates pure architectural differences at equal clock speeds). Intermediate root frequencies in $101\text{--}149$\,MHz still force M0+ to divide by two and are strictly slower on both cores than 150/75\,MHz.
+  \item \textbf{Shared Resources:} Both cores share a single SRAM bank (where we carve out a 16\,KB shared runtime arena), hardware Inter-Processor Communication (IPC) channels for interrupts and spinlocks, and a shared 32-bit timer for synchronized timestamps.
 \end{itemize}
 
-\subsection{Motivation for Parallelizing Asymmetric MCUs}
-In conventional PSoC~6 firmware, M0+ is dedicated to BLE radio stacks or system housekeeping and sits idle in \texttt{\_\_WFI()} sleep between protocol events while M4 handles sensor-processing bursts alone. Exploiting those idle M0+ cycles offers zero-hardware-cost latency reduction and headroom on bursty pipelines---yet parallelizing such an asymmetric, cacheless MCU is notoriously tricky:
+\subsection{Motivation for Parallelizing Asymmetric Microcontrollers}
+In conventional PSoC~6 firmware, M0+ handles periodic BLE radio stacks or system housekeeping and spends most of its time asleep in a Wait For Interrupt (WFI) low-power state while M4 handles sensor-processing bursts alone. Putting those idle M0+ cycles to work reduces latency with zero extra hardware cost---yet three hardware realities make parallelizing an asymmetric, cacheless MCU challenging:
 \begin{enumerate}
-  \item \textbf{Extreme Operation-Dependent Asymmetry:} Speed ratios between M0+ and M4 span two orders of magnitude across kernels on the exact same silicon---from $1.11\times$ on integer insertion sort (100/100\,MHz), $1.32\text{--}2.57\times$ on memory-bound thresholding, and $2.4\text{--}5.8\times$ on DSP FIR up to \textbf{56--114$\times$} on FP32 floating-point filtering. Naive scheduling policies easily assign an M4-favored job to M0+ and suffer catastrophic stragglers.
-  \item \textbf{Shared-SRAM Bus Contention:} Because both cores share a single SRAM bus without private L1 caches, concurrent M0+ execution steals SRAM bandwidth and slows down M4 directly by $10.9\text{--}15.4\%$.
-  \item \textbf{Microsecond Dispatch Tax \& Tiny Memory:} Waking M0+ over IPC costs $7.4\text{--}8.0\,\mu\text{s}$ and acquiring an IPC lock costs $3.4\text{--}4.6\,\mu\text{s}$, while cross-core state must fit inside 16\,KiB without dynamic allocation or OS threads.
+  \item \textbf{Extreme Kernel-Dependent Speed Ratios:} Relative speed between M0+ and M4 varies by two orders of magnitude across operations on the exact same silicon---from $1.11\times$ on integer sorting (100/100\,MHz) and $1.32\text{--}2.57\times$ on memory-bound thresholding to $2.4\text{--}5.8\times$ on DSP filtering and \textbf{56--114$\times$} on FP32 math. A naive policy that hands an M4-favored task to M0+ creates catastrophic tail stragglers.
+  \item \textbf{Shared-Memory Bus Contention:} Because neither core has a private data cache, both cores share one SRAM bus. Concurrent M0+ accesses steal memory bandwidth and directly slow M4 compute kernels down by $10.9\text{--}15.4\%$.
+  \item \textbf{Microsecond Dispatch Overhead and Tight Memory:} Waking M0+ via IPC costs $7.4\text{--}8.0\,\mu\text{s}$ and acquiring an IPC spinlock costs $3.4\text{--}4.6\,\mu\text{s}$, while all shared buffers, task descriptors, and dependency graphs must fit statically inside 16\,KB without dynamic memory allocation or OS threads.
 \end{enumerate}
 
 \subsection{Our Project: A Bounded Dual-Core Task Runtime}
-We built a unified, bare-metal dual-core task runtime (\texttt{shared/runtime.\{h,c\}}, Figure~\ref{fig:arch}) that executes arbitrary DAGs of registered kernels over shared SRAM inside \texttt{15,856\,B} (\texttt{rt\_shared\_t}, Table~\ref{tab:sram}). Between batches, M0+ sleeps in \texttt{\_\_WFI()} and wakes once per batch via IPC Channel~8; when dynamic coordination is needed, both cores synchronize claims and dependency updates using hardware IPC spinlock Channel~9.
+We built a bare-metal C task runtime (Figure~\ref{fig:arch}) that schedules arbitrary DAGs of signal-processing and general compute kernels across M4 and M0+ using a fixed \textbf{15,856\,B} footprint inside the 16\,KB shared SRAM limit. Before running a batch, M4 prepares the tasks; when offloading is beneficial, it wakes M0+ once via IPC and both cores pull or execute assigned tasks until completion, returning M0+ to WFI sleep afterward.
 
 \begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/fig_arch.tex}}
-\caption{PSoC 6 dual-core runtime, hardware synchronization primitives, shared-SRAM layout, and XLA-inspired host AOT compilation pipeline.}
+\caption{PSoC~6 dual-core runtime architecture, hardware synchronization primitives, 15.9\,KB shared-SRAM layout, and XLA-inspired host AOT compilation flow.}
 \label{fig:arch}
 \end{figure}
+
+\subsection{Kernels and Benchmark Workloads}
+To test whether our schedulers generalize across realistic embedded workloads rather than tuning for a single filter, we implemented five distinct kernels covering different parallel structures and M0+/M4 hardware bottlenecks:
+\begin{itemize}
+  \item \textbf{Integer FIR Filter \& Continuous Stream (``Halo'') Filter:} Smooths 16-bit sensor or audio waveforms against learned filter coefficients. \emph{What is parallelizable:} Multiple independent channels or time windows execute simultaneously with no communication; for a single continuous signal stream, we split the input into chunks padded with a short boundary overlap (``halo'' samples) so both cores filter different portions in parallel and produce identical seamless output. \emph{Why chosen:} M4's specialized DSP multiply-accumulate instructions make it $2.4\text{--}5.8\times$ faster than M0+, creating moderate asymmetry where smart load partitioning pays off.
+  \item \textbf{Thresholding:} Scans filtered samples against a cutoff value to produce a binary detection mask. \emph{What is parallelizable:} Each channel or sample block is completely independent. \emph{Why chosen:} Unlike math-heavy FIR filtering, Thresholding is memory-bound, so M0+ runs nearly as fast as M4 ($1.32\times$ at equal clocks). This makes it ideal work for a heterogeneous scheduler to offload onto M0+.
+  \item \textbf{Reduction:} Sums threshold masks across channels into compact summary counts. \emph{What is parallelizable:} Blocks reduce independently before combining, or act as a final aggregation stage after per-channel filtering. \emph{Why chosen:} Models the short fan-in end of multi-stage sensor pipelines and tests synchronization cost on brief tasks.
+  \item \textbf{FP32 Biquad Filter:} A 32-bit floating-point recursive filter commonly used in audio equalizers and IMU orientation tracking. \emph{What is parallelizable:} Independent sensor channels or windows can run concurrently across cores. \emph{Why chosen:} Serves as our \textbf{extreme asymmetry stress test}. Because M0+ lacks floating-point hardware, it runs FP32 Biquad \textbf{56--114$\times$ slower} than M4---if a naive scheduler lets M0+ take even one FP32 task, batch time collapses.
+  \item \textbf{Insertion Sort:} Sorts 64-element integer windows whose initial disorder varies across tasks (nearly sorted, random, or reversed). \emph{What is parallelizable:} Every window sorts independently. \emph{Why chosen:} Serves as our \textbf{unpredictable-runtime stress test}. Unlike fixed-length signal filters, sorting cost depends strongly on input data (from linear to quadratic steps), and M0+ is almost as fast as M4 ($1.11\times$ at equal clocks). This forces static planners to face real runtime uncertainty against dynamic work stealing.
+\end{itemize}
+
+From these five kernels, we constructed \textbf{18 benchmark workloads} (Table~\ref{tab:workloads}) spanning task granularity (micro-tasks vs.\ coarse blocks), mixed core affinities, explicit M4-only hardware constraints, injected cost mispredictions, multi-stage DAG dependencies, extreme FPU asymmetry, data-dependent variance, and continuous signal streams.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{6.4cm} Y @{}}
+\toprule
+\textbf{Workload Group (Benchmark Names)} & \textbf{Parallel Structure \& What It Tests} \\
+\midrule
+Granularity Sweep (\texttt{fir\_32x64\_t8}, \texttt{fir\_32x64\_t32}, \texttt{fir\_4x512\_t16}, \texttt{fir\_2x1024\_t16}, \texttt{fir\_32x1\_t8}, \texttt{fir\_mixed\_32\_t32}) & Independent FIR windows from tiny 1-sample micro-tasks (lock/wakeup overhead) to coarse 2-block tasks (tests avoiding catastrophic M0+ tail stragglers). \\
+Memory-Bound Offloading (\texttt{thresh\_16x64}, \texttt{thresh\_4x256}) & Lightweight Thresholding windows where M0+ nearly matches M4; tests whether dispatch overhead stays smaller than parallel gains. \\
+Mixed Affinity \& Constraints (\texttt{mixed\_fir16\_thresh16}, \texttt{mixed\_fir4\_thresh8\_coarse}, \texttt{mixed\_m4only\_cap}, \texttt{mixed\_fp32\_12\_thresh\_12}) & Combines M4-favored (or M4-locked) compute with M0+-friendly Thresholding to test affinity routing---culminating in 12 FP32 + 12 Threshold tasks. \\
+Sequential Dependency Pipelines (\texttt{dag\_12ch\_fir\_thresh}, \texttt{dag\_10ch\_fir\_thresh\_reduce}) & Producer-consumer DAGs (\texttt{FIR $\to$ Threshold} and \texttt{FIR $\to$ Threshold $\to$ Reduce}) where sequential data dependencies constrain parallel dispatch. \\
+Unpredictable Variance (\texttt{mixed\_mispredicted}, \texttt{sort\_data\_dep\_24x64}) & Injects a $4\times$ cost-estimate error or runs 24 variable-disorder Sort windows to test dynamic rebalancing when predictions fail. \\
+Extreme FPU \& Continuous Stream (\texttt{fp32\_biquad\_16x64}, \texttt{fir\_halo\_stream\_16x128}) & Tests recognizing when to keep M0+ asleep (16 FP32 tasks) and parallelizing one continuous audio/sensor stream across cores using overlap-save halos. \\
+\bottomrule
+\end{tabularx}
+\caption{Summary of the 18 benchmark workloads evaluated across all six scheduling policies.}
+\label{tab:workloads}
+\end{table}
+
+\section{Runtime Architecture: Synchronization and Data Dependencies}
+
+\subsection{Synchronization}
+To keep bare-metal overhead predictable, our runtime uses only two lightweight hardware mechanisms:
+\begin{itemize}
+  \item \textbf{One-Shot Batch Wakeup:} Between batches, M0+ sleeps in low-power WFI mode. At the start of a parallel batch, M4 prepares the shared schedule or ready queue and sends a single IPC interrupt to wake M0+ (measured at $7.4\text{--}8.0\,\mu\text{s}$). Policies that decide offloading is unprofitable skip this wakeup completely, leaving M0+ asleep.
+  \item \textbf{Hardware Spinlock vs.\ Lock-Free Partitioning:} Dynamic policies (\texttt{greedy}, \texttt{steal}, and \texttt{cost\_aware}) acquire a single hardware IPC spinlock to pull tasks from shared queues or push newly unlocked downstream tasks ($3.4\text{--}4.6\,\mu\text{s}$ per claim). Static policies (\texttt{static} and \texttt{static\_aot}) assign each core its own disjoint work list upfront, eliminating claim locks completely on independent batches.
+  \item \textbf{Keeping Work Out of the Critical Section:} An early prototype of \texttt{cost\_aware} computed 64-bit slowdown ratios directly on M0+ while holding the IPC spinlock, holding the lock for $\sim 40\,\mu\text{s}$ per task and starving M4. Precomputing quantized 32-bit ratios once on M4 before releasing M0+ cut tiny-task batch time by $13.8\times$.
+\end{itemize}
+
+\subsection{Data Dependencies}
+Multi-stage pipelines such as \texttt{FIR $\to$ Threshold $\to$ Reduce} form arbitrary DAGs stored in compact, statically allocated adjacency lists:
+\begin{itemize}
+  \item \textbf{Dependency Counters and Buffer Lifetimes:} Every task tracks how many unfinished upstream producers it waits on, and every producer buffer holds a reference count of active downstream consumers so intermediate memory is never overwritten prematurely.
+  \item \textbf{Dynamic vs.\ Static Unlocking:} Under dynamic policies, finishing a producer decrements its successors' remaining dependency counts under the IPC spinlock and immediately makes zero-count successors available---either setting their ready bits globally (\texttt{greedy}, \texttt{cost\_aware}) or pushing them onto the producing core's local queue for cache/data locality (\texttt{steal}). Under static policies, each core follows its fixed task sequence and simply polls a task's dependency counter locally until any cross-core upstream producer finishes, avoiding queue-claim locks even in DAGs.
+\end{itemize}
+
+\subsection{Shared-Memory Layout and Bus Contention}
+All shared runtime state fits statically within \textbf{15,856\,B} of our 16\,KB shared SRAM budget (Table~\ref{tab:sram}), while compiled AOT lookup tables occupy 2,448\,B in M4 flash. Benchmark input references and validation buffers sit separately in M4's private 254\,KB SRAM so they never pollute shared bandwidth during timed runs. Direct hardware measurements show that when M0+ actively reads and writes shared SRAM at the same time as M4, memory-bus contention slows M4 FIR filtering down by \textbf{10.9\%} (against M0+ FIR) to \textbf{15.4\%} (against memory-heavy M0+ Thresholding) at 150/75\,MHz, and \textbf{12.2--12.9\%} at 100/100\,MHz.
 
 \begin{table}[H]
 \centering
 \small
 \begin{tabularx}{\textwidth}{@{}lrY@{}}
 \toprule
-\textbf{Component} & \textbf{Bytes} & \textbf{Purpose} \\
+\textbf{Shared SRAM Component} & \textbf{Bytes} & \textbf{Contents \& Purpose} \\
 \midrule
-Data pools \& FIR plans & 14,080 & \texttt{fir\_in[2048]} (4,096\,B), \texttt{mid\_buf[2080]} (8,320\,B), \texttt{mask\_buf[1056]}, \texttt{reduce\_out[16]}, \texttt{plans[8]} \\
-Job descriptors (\texttt{jobs[32]}) & 1,152 & 36\,B/job: \texttt{op}, \texttt{samples}, offsets, \texttt{param}/\texttt{aux}, \texttt{eligible\_mask}, \texttt{est\_ticks[2]}, \texttt{owner}, \texttt{claims}, deps \\
-Queues, DAG \& control & 624 & \texttt{queue\_items[2][32]}, \texttt{edges[64]}, \texttt{pred\_edges[64]}, \texttt{live\_refs[32]}, \texttt{ready\_mask}, \texttt{epoch}, guards \\
+Input, Output \& Filter Pools & 14,080 & Shared sensor/audio input arrays, intermediate pipeline buffers, binary mask buffers, reduction totals, and filter tap plans. \\
+Task Descriptors (up to 32 tasks) & 1,152 & Per-task operation type, sample counts, buffer offsets, core eligibility mask, calibrated M4/M0+ costs, and execution trace timestamps. \\
+Queues, DAG Edges \& Sync State & 624 & Per-core work queues, directed dependency edges, remaining dependency counts, buffer reference counts, and batch ready flags. \\
 \midrule
-\textbf{Total \texttt{rt\_shared\_t}} & \textbf{15,856} & \textbf{Shared \texttt{.runtime\_shared} at \texttt{0x08043800} ($\le 16,384$\,B limit)} \\
+\textbf{Total Shared Runtime Footprint} & \textbf{15,856} & \textbf{Fits inside the 16,384\,B (16\,KB) hardware shared-SRAM arena.} \\
 \bottomrule
 \end{tabularx}
-\caption{Exact shared-SRAM accounting (\texttt{APP\_MODE=runtime}). Benchmark reference/result arrays sit separately in M4 private \texttt{.bss} (\texttt{161,332\,B}). Compiled AOT tables take \texttt{2,448\,B} in M4 flash.}
+\caption{Fixed shared-SRAM footprint of our unified dual-core runtime across all six scheduling policies.}
 \label{tab:sram}
 \end{table}
 
-To ensure correctness and representative generality, we implemented five real kernels---exact integer \textbf{FIR + overlap-save halo} (\texttt{SMLADX} on M4, scalar on M0+), ARMv6-M-safe \textbf{Threshold}, \textbf{Reduce}, IEEE-754 bit-exact \textbf{FP32 Butterworth Biquad} (\texttt{-ffp-contract=off}), and $O(N)\text{--}O(N^2)$ data-dependent \textbf{Insertion Sort}---across 18 workloads spanning uniform/mixed granularities, mixed affinities, M4-only capabilities, $4\times$ cost misprediction, 2-stage and fan-in DAGs, continuous halo chunks, and organic sort bursts.
-
 \section{Scheduling Policies: Least Complex to Most Complex}
-All six policies share a common DAG and verification substrate: dependencies live in static adjacency lists (\texttt{edges[]}, \texttt{pred\_edges[]}) with per-job \texttt{remaining\_deps} counters, per-producer \texttt{live\_refs[]} buffer refcounts, and a 32-bit \texttt{ready\_mask}. Below, we present all six policies in order of increasing sophistication, explaining their motivation, parallelism pitfalls (synchronization, load balance, data dependencies), and underlying algorithms.
+Below we walk through our six scheduling policies from simplest to most sophisticated, highlighting the motivation behind each design and how it trades off runtime planning cost, synchronization overhead, and adaptability.
 
 \subsection{\texttt{m4\_only}: Direct Sequential Baseline (Zero Coordination)}
-\textbf{Description \& Motivation.} \texttt{m4\_only} executes every job sequentially on M4 in topological order, leaving M0+ asleep in \texttt{\_\_WFI()}. Its motivation is rigor: it omits all locks, IPC wakeups, and descriptor bookkeeping so it acts as the strongest possible sequential reference against which parallel policies are judged.
+\textbf{Motivation.} To measure real parallel speedups honestly, our sequential reference should pay zero multi-core synchronization or scheduler bookkeeping overhead.
+
+\textbf{How It Works.} M4 executes every task sequentially in topological order while M0+ remains asleep in WFI mode, bypassing IPC interrupts, spinlocks, and shared queue management entirely.
 
 \subsection{\texttt{greedy}: Central Ready Queue (Minimal Dynamic)}
-\textbf{Description \& Motivation.} Each core loops on a single centralized 32-bit \texttt{ready\_mask}: whenever a core finishes a job, it claims the lowest-index ready bit compatible with its capability mask. \emph{Theory:} On identical parallel processors, Graham's greedy list scheduling is classically a \textbf{2-approximation} (makespan $\le 2\cdot\text{OPT}$, and $\frac{3}{2}\cdot\text{OPT}$ for $m=2$ identical cores), guaranteeing robust dynamic load balancing with almost zero planning code whenever job runtimes are unknown.
+\textbf{Motivation.} The simplest dynamic multi-core scheduler pulls from one shared ready queue with zero cost modeling. Classically, Graham's greedy list scheduling guarantees a \textbf{2-approximation} on identical parallel processors (at most $1.5\times$ optimal on two identical cores) without even needing to sort tasks, making it a natural low-complexity dynamic baseline when task runtimes are unknown.
 
-\textbf{Handling Pitfalls.} \emph{Synchronization:} Every claim and DAG completion acquires hardware IPC spinlock Channel~9, creating lock contention on micro-tasks. \emph{Data Dependencies:} When a DAG producer finishes, it decrements successors' \texttt{remaining\_deps} under Channel~9 and sets newly zeroed bits in \texttt{ready\_mask}; idle cores poll until work appears. \emph{Weakness on Asymmetric Cores:} Graham's bound collapses when cores differ drastically in speed---M0+ can claim a heavy M4-favored job (like 1024-tap FIR or FP32) and become a severe tail straggler.
+\textbf{How It Works.} Both cores repeatedly acquire the IPC spinlock, claim the first ready task compatible with their capabilities, execute it, and unlock any finished DAG successors under the lock. On heterogeneous cores, however, the classical 2-approximation guarantee fails: M0+ can grab a slow M4-favored task (such as FP32 Biquad or a 1024-sample FIR block) and become a severe bottleneck.
 
-\subsection{\texttt{steal}: Bounded Work-Stealing Deques (Decentralized Dynamic)}
-\textbf{Description \& Motivation.} \texttt{steal} gives each core its own bounded deque (\texttt{queue\_items[2][32]}), splitting initially ready M0+-eligible jobs 50/50 at batch start (keeping M4-only jobs on M4) without using any cost model. It targets decentralized dynamic load balancing and producer-consumer locality on data-dependent workloads or irregular DAGs.
+\subsection{\texttt{steal}: Bounded Work-Stealing Queues (Decentralized Dynamic)}
+\textbf{Motivation.} Splitting work across per-core queues avoids single-queue contention when tasks stay local, while allowing an idle core to steal overflow work preserves adaptability on unpredictable workloads like data-dependent sorting or irregular pipelines.
 
-\textbf{Handling Pitfalls.} \emph{Load Balance \& Locality:} Workers pop from the \emph{front} of their own deque and steal eligible work from the \emph{back} of the peer deque under Channel~9 when idle. \emph{Data Dependencies:} When a producer completes a DAG job, newly unlocked successors are pushed onto the \emph{producing core's own deque} (if capability-eligible), preserving temporal producer-consumer locality while allowing an idle peer to steal excess work. Like \texttt{greedy}, however, \texttt{steal} remains cost-blind and can still steal heavy M4-favored jobs onto M0+.
+\textbf{How It Works.} At batch start, eligible tasks are split evenly into two double-ended queues---keeping M4-only tasks strictly on M4---without using cost estimates. Each core pops from the front of its own queue; if empty, it steals from the back of the other core's queue under the IPC spinlock. Unlocked DAG children are pushed onto the producing core's own queue so producers and consumers reuse warm local sequence flow. Like \texttt{greedy}, however, \texttt{steal} uses no cost model and can still steal heavy M4-favored tasks onto M0+.
 
-\subsection{\texttt{static}: On-MCU Profiled HEFT-Style Assignment (Online Cost-Aware Static)}
-\textbf{Thought Process.} Rather than guessing dynamically and risking M0+ stragglers or paying per-job lock tax, \texttt{static} invests a short upfront pass on M4 using calibrated linear cost models (\texttt{est\_ticks[2]}) to partition work before waking M0+. Independent tasks follow Longest Processing Time first (LPT) so large jobs anchor the schedule, while DAGs follow HEFT's upward critical-path ranking.
+\subsection{\texttt{static}: On-Device Cost-Aware Static Planner (Online Static)}
+\textbf{Motivation.} Instead of guessing dynamically and risking slow M0+ stragglers or paying lock overhead on every task, \texttt{static} adapts the classic Heterogeneous Earliest Finish Time (HEFT) heuristic: it invests a brief planning pass on M4 before waking M0+ so each core runs a balanced, conflict-free list.
 
-\begin{algobox}{High-Level Algorithm: On-MCU Profiled HEFT-Style Static Planner (\texttt{static})}
-\textbf{1. Ordering:} For independent batches, sort jobs descending by $\max(e_{j,0}, e_{j,1})$ so coarse tasks lead. For DAGs, compute upward critical-path rank bottom-up and sort descending:
-$\quad \text{rank}[j] = \tfrac{1}{2}(e_{j,0} + e_{j,1}) + \max_{s \in \text{succ}(j)} \text{rank}[s]$.\\[2pt]
-\textbf{2. Earliest-Finish-Time Placement:} Track core availability $\text{avail}[0..1]=0$ and predecessor finish times. Assign each job $j$ to eligible core $c \in \{0,1\}$ minimizing:
-$\quad \text{EFT}[c] = \max\!\bigl(\text{avail}[c],\, \max_{p \in \text{pred}(j)}(\text{finish}[p] + \mathbb{I}[\text{core}[p] \neq c]\cdot T_{\text{handoff}})\bigr) + e_{j,c} + \mathbb{I}[c=1 \wedge |q_1|=0]\cdot T_{\text{wake}}$.\\[2pt]
-\textbf{3. Execution:} Suppress M0+ wakeup entirely if $|q_1|=0$. Otherwise both cores execute disjoint per-core queues; DAGs wait on \texttt{remaining\_deps[$j$]==0} across cross-core edges.
+\begin{algobox}{High-Level Algorithm: On-Device Cost-Aware Static Planner (\texttt{static})}
+\textbf{1. Prioritize Tasks:} If tasks are independent, sort largest-first by estimated duration so coarse jobs anchor the schedule. If tasks form a DAG, compute each node's critical-path score bottom-up (its average duration across cores plus the longest downstream path) and sort highest-priority first.\\[2pt]
+\textbf{2. Earliest-Finish-Time Assignment:} Track when each core becomes free and when every upstream producer finishes. Place each task onto whichever eligible core yields the earliest finish time, charging a wakeup delay once on M0+'s first task and a cross-core handoff delay whenever a consumer runs on a different core than its producer.\\[2pt]
+\textbf{3. Skip Gate \& Execution:} If no tasks land on M0+, skip waking it entirely. Otherwise both cores run their private lists with zero claim locks, briefly waiting only on dependency counters at cross-core DAG edges.
 \end{algobox}
 
-\textbf{Handling Pitfalls.} \emph{Synchronization \& Dependencies:} Independent batches run with \textbf{zero IPC claim locks}; on DAGs, cores simply spin briefly on \texttt{remaining\_deps} without contention when waiting on cross-core producers, and Channel~9 is locked only to update dependency counters. \emph{Tradeoffs:} Online sorting costs $19\text{--}65\,\mu\text{s}$ on M4, assumes additive core speeds (ignoring bus contention), and cannot adapt if actual runtimes deviate from predictions.
+\subsection{\texttt{cost\_aware}: Affinity-Ordered Dynamic Dispatch (Hybrid Dynamic)}
+\textbf{Motivation.} On mixed workloads, one core is not uniformly faster by a single fixed factor: M0+ nearly matches M4 on Thresholding ($1.3\times$ at equal clocks) yet is $5\text{--}111\times$ slower on FIR and FP32. Pure static scheduling breaks when real runtimes diverge from estimates, while \texttt{greedy} ignores affinity. \texttt{cost\_aware} marries dynamic execution with per-task core affinity and active straggler prevention.
 
-\subsection{\texttt{cost\_aware}: Dynamic Affinity Ranking + Live Tail Guard (Hybrid Dynamic)}
-\textbf{Thought Process.} On mixed workloads, cores are not just scalar speed multipliers---M0+ is nearly parity with M4 on \texttt{Threshold} yet $5\text{--}111\times$ slower on \texttt{FIR}/\texttt{FP32}. Pure HEFT static cannot adapt to runtime variance, while naive \texttt{greedy} lacks affinity. \texttt{cost\_aware} bridges both by letting cores pull dynamically from opposite ends of an affinity ranking, gated by an early solo-M4 bypass and a live straggler guard.
-
-\begin{algobox}{High-Level Algorithm: Affinity-Ordered Dynamic Dispatch + Tail Guard (\texttt{cost\_aware})}
-\textbf{1. Precompute Affinity \& Skip Gate (on M4):} Compute relative slowdown ratio $r_j = e_{j,1} / \max(e_{j,0}, 1)$. Run an $O(n)$ check plus fast two-cursor simulation accounting for $T_{\text{wake}}$ and $T_{\text{claim}}$: if parallel overhead cannot beat solo M4, take a zero-lock solo-M4 fast path. Otherwise build preference lists: M4 descending by $(\text{rank}[j], r_j)$ (\texttt{FP32}/\texttt{FIR} first); M0+ ascending by $r_j$ (\texttt{Threshold}/\texttt{Reduce} first).\\[2pt]
-\textbf{2. Protected Claim Loop:} Under Channel~9, each core claims its highest-priority ready eligible job---except M0+ checks a \emph{live tail guard}: estimate M4's remaining work $\text{rem}_{M4} = \max(0, \text{m4\_est\_end} - t_{\text{now}}) + \text{remaining\_m4\_total}$; M0+ declines the job if $e_{j,1} + T_{\text{handoff}} > \text{rem}_{M4}$.
+\begin{algobox}{High-Level Algorithm: Affinity-Ordered Dynamic Dispatch + Live Tail Guard (\texttt{cost\_aware})}
+\textbf{1. Precompute Slowdown Ratios \& Skip Gate (on M4):} Before releasing M0+, M4 computes each task's M0+/M4 slowdown ratio once using fast 32-bit integer math and runs a quick two-core preview including wakeup and lock taxes. If offloading cannot beat solo M4, it stays on a lock-free single-core path.\\[2pt]
+\textbf{2. Opposite-End Pulling:} M4 pulls highest-slowdown tasks first (FP32 and heavy FIR), while M0+ pulls lowest-slowdown tasks first (Thresholding and Reduction).\\[2pt]
+\textbf{3. Live Tail Guard:} Under the lock, M0+ declines a ready task if finishing it (plus handoff overhead) would take longer than M4's remaining workload---preventing late stragglers while keeping M0+ awake if lighter downstream DAG work is still waiting to unlock.
 \end{algobox}
 
-\textbf{Handling Pitfalls.} \emph{Avoiding Lock Bloat on M0+:} An early prototype evaluated 64-bit ratio multiplies inside M0+'s spinlock ($\sim 40\,\mu\text{s}$ held per claim), starving M4; precomputing 32-bit ratios once on M4 cut \texttt{fir\_32x1\_t8} by $13.8\times$. \emph{Data Dependencies:} If M0+ declines a heavy ready \texttt{FIR} via the tail guard while \texttt{pending\_deps\_jobs > 0}, it stays awake to consume lighter downstream \texttt{Threshold} jobs once M4 unlocks them.
+\subsection{\texttt{static\_aot}: Host XLA-Inspired Contention-Aware Compiler (Most Complex)}
+\textbf{Motivation.} Similar to Graphics Processing Units (GPUs) and Tensor Processing Units (TPUs)---where scheduling is computed ahead of time on a host processor and dispatched to the hardware---we moved scheduling offline onto a host compiler. Inspired by Google's XLA compiler, moving planning offline onto a workstation eliminates the $19\text{--}65\,\mu\text{s}$ on-device sorting delay and lets us explicitly model shared-SRAM bus contention before flashing compact 2.4\,KB schedule tables onto the MCU.
 
-\subsection{\texttt{static\_aot}: Host XLA-Inspired Contention-Aware AOT Compiler (Most Complex)}
-\textbf{Thought Process.} When the task graph and input sizes are known before runtime, paying $19\text{--}65\,\mu\text{s}$ to sort on the MCU---and over-offloading to M0+ without modeling the shared-SRAM bus slowdown---wastes hard-won parallelism. Inspired by XLA's offline \texttt{LatencyHidingScheduler}, \texttt{static\_aot} (\texttt{tools/aot\_compile.py}) compiles calibrated schedules offline on the host, explicitly modeling concurrent bus contention ($\alpha_{\text{fir}}, \alpha_{\text{thr}}, \alpha_0$), and embeds compact tables (\texttt{2,448\,B}) into M4 flash.
-
-\begin{algobox}{High-Level Algorithm: Host Contention-Aware Partition \& DAG Simulator (\texttt{static\_aot})}
-\textbf{1. Contention-Stretched Makespan Model:} Given partition $(S_4, S_0)$ with raw sums $B_4 = \sum_{j \in S_4} e_{j,0}$, $B_0 = \sum_{j \in S_0} e_{j,1}$, post-wake overlap $R_4 = \max(0, B_4 - T_{\text{wake}})$, and M0+ op-weighted M4 slowdown $\alpha_4 = (W_{\text{compute}}\alpha_{\text{fir}} + W_{\text{mem}}\alpha_{\text{thr}})/B_0$, concurrent SRAM access stretches overlapped work to $T_{\text{ov},4} = R_4(1+\alpha_4)$ and $T_{\text{ov},0} = B_0(1+\alpha_0)$:
-\[
-\widehat{M}(S_4, S_0) = \begin{cases}
-\max(B_4, T_{\text{wake}}) + T_{\text{ov},0}\frac{\alpha_4}{1+\alpha_4}, & T_{\text{ov},0} \le T_{\text{ov},4},\\
-T_{\text{wake}} + B_0 + T_{\text{ov},4}\frac{\alpha_0}{1+\alpha_0}, & T_{\text{ov},0} > T_{\text{ov},4}.
-\end{cases}
-\]
-\textbf{2. Exact Independent Solver \& DAG Simulator:} Group identical $(op, e_4, e_0, \text{elig})$ jobs to exhaustively minimize $\widehat{M}$ for independent batches. For DAGs, run a discrete-event simulator integrating remaining work at rates $1/(1+\alpha_4)$ and $1/(1+\alpha_0)$ during overlap while enforcing predecessor constraints and $T_{\text{handoff}}$.
+\begin{algobox}{High-Level Algorithm: Host Contention-Aware Solver \& DAG Simulator (\texttt{static\_aot})}
+\textbf{1. Contention-Stretched Timing Model:} Using directly measured bus-contention penalties (+10.9\% for M0+ compute kernels and +15.4\% for M0+ memory kernels at 150/75\,MHz), whenever M4 and M0+ overlap after M0+'s wakeup delay, the solver stretches each core's active execution rate according to what mix of operations M0+ is running.\\[2pt]
+\textbf{2. Exhaustive Independent Search \& DAG Simulation:} Because workloads have compact task counts and many repeated task signatures, the host compiler groups identical tasks and searches exact split counts to find the minimum contention-stretched batch time---automatically leaving M0+ asleep whenever contention outweighs extra throughput. For DAGs, it runs a discrete-event simulator integrating remaining work across concurrent intervals while enforcing dependency order and cross-core handoffs.\\[2pt]
+\textbf{3. Deployment:} Emits compact static queues into M4 flash for 0\,$\mu$s runtime planning and zero claim locks on independent batches.
 \end{algobox}
-
-\textbf{Handling Pitfalls.} Achieves \textbf{0\,$\mu$s runtime planning}, \textbf{zero claim locks} on independent batches, optimal affinity placement, and contention-aware balancing---at the cost of needing compile-time workload knowledge and sensitivity to large unmodeled runtime variance.
 
 \section{Experimental Results and Analysis}
 
 \subsection{Verification and Per-Core Calibration}
-Every clock sweep executes 6 sanity prechecks, 38 calibration points, $18 \times 6 \times 31$ timed batches (after 3 warmups), and $18 \times 5$ separate traced runs---\textbf{5,074 verified batches and 84,197 job executions per sweep} with \texttt{rbench\_error == 0}, intact poison guards, bit-exact IEEE-754 parity across M4 FPU and M0+ soft-float, and verified DAG causal order (\texttt{pred.end\_tick <= succ.start\_tick}). Host ASan/UBSan suites pass across all kernels and concurrency tests. Table~\ref{tab:cal} summarizes calibrated operation costs and directly measured shared-SRAM contention.
+Every clock sweep runs six hardware sanity checks, 38 per-kernel calibration benchmarks, $18 \times 6 \times 31$ timed batches (after three warmups), and $18 \times 5$ separate traced runs---\textbf{5,074 verified hardware batches and 84,197 task executions per sweep}. Every single run is checked bit-for-bit against an independent single-core reference output, verifying exact IEEE-754 floating-point agreement between M4's hardware FPU and M0+'s software float, causal cross-core DAG timestamp order, and zero correctness or memory-safety errors (alongside host sanitizer test suites). Table~\ref{tab:cal} summarizes the calibrated per-task latencies and directly measured shared-memory contention.
 
 \begin{table}[H]
 \centering
@@ -176,8 +215,8 @@ Every clock sweep executes 6 sanity prechecks, 38 calibration points, $18 \times
 \toprule
 \textbf{Operation / Calibration Point} & \textbf{150\,M4} & \textbf{75\,M0+} & \textbf{Ratio} & \textbf{100\,M4} & \textbf{100\,M0+} & \textbf{Ratio} \\
 \midrule
-NOOP IPC wake (\texttt{wake\_us}) & --- & 8.00\,$\mu$s & --- & --- & 7.40\,$\mu$s & --- \\
-Per-claim lock/bookkeeping (\texttt{claim\_us}) & 3.41\,$\mu$s & --- & --- & 4.55\,$\mu$s & --- & --- \\
+Empty IPC wakeup delay & --- & 8.00\,$\mu$s & --- & --- & 7.40\,$\mu$s & --- \\
+Per-task spinlock claim overhead & 3.41\,$\mu$s & --- & --- & 4.55\,$\mu$s & --- & --- \\
 \midrule
 FIR (64 samples, 8 taps) & 13.87\,$\mu$s & 78.87\,$\mu$s & 5.69$\times$ & 20.79\,$\mu$s & 59.43\,$\mu$s & 2.86$\times$ \\
 FIR (64 samples, 32 taps) & 49.51\,$\mu$s & 241.49\,$\mu$s & 4.88$\times$ & 74.25\,$\mu$s & 180.50\,$\mu$s & 2.43$\times$ \\
@@ -195,12 +234,12 @@ Contended M4 FIR(64, 32t) w/ M0+ FIR & 54.95\,$\mu$s & --- & \textbf{+10.9\%} & 
 Contended M4 FIR(64, 32t) w/ M0+ Threshold & 57.18\,$\mu$s & --- & \textbf{+15.4\%} & 83.35\,$\mu$s & --- & \textbf{+12.2\%} \\
 \bottomrule
 \end{tabular}
-\caption{Calibrated per-job latencies ($\mu$s, median of 31 trials) across all 5 ops and direct shared-SRAM bus contention.}
+\caption{Calibrated per-task latencies ($\mu$s, median of 31 trials) across all five kernels and measured shared-SRAM contention.}
 \label{tab:cal}
 \end{table}
 
 \subsection{Dual-Clock Hardware Speedup Results}
-Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:sp100} report 31-trial medians at 150/75\,MHz (vs.\ the strongest 150\,MHz sequential baseline) and 100/100\,MHz (fixed-clock symmetry). Figure~\ref{fig:tl} and Table~\ref{tab:ovh} inspect exact traced execution timelines, planning times, locks, and core overlap.
+Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:sp100} report 31-trial medians at 150/75\,MHz (compared against the fastest 150\,MHz sequential M4 baseline) and 100/100\,MHz (equal-clock symmetry). Figure~\ref{fig:tl} and Table~\ref{tab:ovh} inspect exact traced execution timelines, planning times, spinlocks, and concurrent overlap.
 
 \begin{table}[H]
 \centering
@@ -209,7 +248,7 @@ Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
-\textbf{Workload} & \textbf{Jobs} & \textbf{M4-only} & \textbf{Greedy} & \textbf{Static} & \textbf{Steal} & \textbf{Cost-Aware} & \textbf{AOT Static} \\
+\textbf{Workload} & \textbf{Tasks} & \textbf{M4-only} & \textbf{Greedy} & \textbf{Static} & \textbf{Steal} & \textbf{Cost-Aware} & \textbf{AOT Static} \\
 \midrule
 \texttt{fir\_32x64\_t8} & 32 & \textbf{442.77} & 538.99 (0.82$\times$) & 490.24 (0.90$\times$) & 538.65 (0.82$\times$) & 519.52 (0.85$\times$) & 445.39 (0.99$\times$) \\
 \texttt{fir\_32x64\_t32} & 32 & 1583.25 & 1570.61 (1.01$\times$) & 1543.35 (1.03$\times$) & 1568.53 (1.01$\times$) & 1585.72 (1.00$\times$) & \textbf{1476.51 (1.07$\times$)} \\
@@ -232,7 +271,7 @@ Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:
 \texttt{fir\_halo\_stream\_16x128} & 16 & 1327.33 & 1558.03 (0.85$\times$) & 1298.01 (1.02$\times$) & 1559.89 (0.85$\times$) & 1326.04 (1.00$\times$) & \textbf{1266.72 (1.05$\times$)} \\
 \bottomrule
 \end{tabular}}
-\caption{150/75\,MHz batch medians ($\mu$s, 31 trials) and speedups vs.\ strongest sequential reference (150\,MHz \texttt{m4\_only}).}
+\caption{150/75\,MHz batch medians ($\mu$s, 31 trials) and speedups relative to the 150\,MHz \texttt{m4\_only} sequential baseline.}
 \label{tab:res150}
 \end{table}
 
@@ -273,21 +312,21 @@ Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:
 \texttt{fir\_halo\_stream\_16x128} & 1990.95 & 1942.46 (1.02$\times$) & 1720.54 (1.16$\times$) & 1946.63 (1.02$\times$) & 1752.21 (1.14$\times$) & \textbf{1676.39 (1.19$\times$)} \\
 \bottomrule
 \end{tabular}}
-\caption{100/100\,MHz batch medians ($\mu$s, 31 trials) and fixed-clock speedups vs.\ 100\,MHz \texttt{m4\_only}.}
+\caption{100/100\,MHz batch medians ($\mu$s, 31 trials) and equal-clock speedups relative to 100\,MHz \texttt{m4\_only}.}
 \label{tab:res100}
 \end{table}
 
 \begin{figure}[H]
 \centering
 \resizebox{0.96\textwidth}{!}{\input{figures/fig_speedup_100.tex}}
-\caption{100/100\,MHz fixed-clock speedups relative to 100\,MHz \texttt{m4\_only}.}
+\caption{100/100\,MHz equal-clock speedups relative to 100\,MHz \texttt{m4\_only}.}
 \label{fig:sp100}
 \end{figure}
 
 \begin{figure}[H]
 \centering
 \resizebox{0.98\textwidth}{!}{\input{figures/fig_timelines.tex}}
-\caption{Exact PSoC 6 hardware execution timelines. \textbf{A:} Extreme FPU asymmetry (\texttt{mixed\_fp32\_12\_thresh\_12}, 150/75\,MHz); \textbf{B:} Data-dependent insertion sort variance (\texttt{sort\_data\_dep\_24x64}, 100/100\,MHz); \textbf{C:} 21-job \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG (150/75\,MHz).}
+\caption{PSoC~6 traced execution timelines. \textbf{A:} Extreme FPU asymmetry (\texttt{mixed\_fp32\_12\_thresh\_12}, 150/75\,MHz); \textbf{B:} Data-dependent insertion sort variance (\texttt{sort\_data\_dep\_24x64}, 100/100\,MHz); \textbf{C:} 21-task \texttt{FIR $\to$ Threshold $\to$ Reduce} DAG (150/75\,MHz).}
 \label{fig:tl}
 \end{figure}
 
@@ -316,28 +355,28 @@ Tables~\ref{tab:res150}--\ref{tab:res100} and Figures~\ref{fig:sp150}--\ref{fig:
  & \texttt{static\_aot} & \textbf{554.45} & 0.00 & 11 / 10 & 341 / 310 & 0 / 0 & 519.7 / 360.2 & 345.2 \\
 \bottomrule
 \end{tabular}}
-\caption{Planning overhead, lock acquisitions, steals, and traced core busy/overlap times ($\mu$s).}
+\caption{Planning overhead, lock acquisitions, work steals, and traced core busy and overlap durations ($\mu$s).}
 \label{tab:ovh}
 \end{table}
 
 \subsection{Analysis: Why Particular Schedules Succeeded and Failed}
 
 \begin{enumerate}
-  \item \textbf{Why \texttt{static\_aot} Excelled on Predictable, Mixed-Affinity, Halo, and DAG Workloads:}
-  On 16 of 18 workloads at 150/75\,MHz (and 15 of 18 at 100/100\,MHz), \texttt{static\_aot} beats every parallel competitor because it removes three compounding overheads simultaneously: (i)~zero runtime sorting saves $19\text{--}61\,\mu\text{s}$ over \texttt{static}, enabling \texttt{thresh\_4x256} ($1.09\times$ @ 150\,MHz) and \texttt{dag\_10ch\_fir\_thresh\_reduce} ($1.02\times$) to overtake \texttt{m4\_only}; (ii)~zero independent claim locks eliminate \texttt{greedy}/\texttt{cost\_aware}'s per-job spinlock cost; and (iii)~explicit contention + affinity modeling cleanly isolates asymmetric ops. In \texttt{mixed\_fp32\_12\_thresh\_12}, despite all jobs carrying \texttt{RT\_CORE\_ANY}, \texttt{static\_aot} keeps all 12 FP32 jobs on M4 and offloads 10--12 Threshold jobs to M0+ for \textbf{1.11$\times$} at 150/75\,MHz ($7.5\times$ faster than \texttt{greedy}) and \textbf{1.19$\times$} at 100/100\,MHz. On continuous overlap-save filtering (\texttt{fir\_halo\_stream\_16x128}), exact chunk splits capture \textbf{1.05$\times$} (150/75\,MHz) and \textbf{1.19$\times$} (100/100\,MHz).
+  \item \textbf{Why \texttt{static\_aot} Excelled on Predictable, Mixed-Affinity, Stream, and DAG Workloads:}
+  On 16 of 18 workloads at 150/75\,MHz (and 15 of 18 at 100/100\,MHz), \texttt{static\_aot} outperforms every parallel competitor because it removes three compounding sources of overhead at once: (i)~zero runtime sorting saves $19\text{--}61\,\mu\text{s}$ compared with \texttt{static}, letting \texttt{thresh\_4x256} ($1.09\times$ at 150\,MHz) and \texttt{dag\_10ch\_fir\_thresh\_reduce} ($1.02\times$) beat solo M4; (ii)~zero spinlock claims on independent batches eliminate per-task lock traffic; and (iii)~contention and affinity awareness keep M4-favored operations on M4 while offloading memory-bound work. Even though every task in \texttt{mixed\_fp32\_12\_thresh\_12} is permitted on either core, \texttt{static\_aot} pins all 12 FP32 tasks onto M4 and sends 10--12 Threshold tasks to M0+ for \textbf{1.11$\times$} at 150/75\,MHz ($7.5\times$ faster than \texttt{greedy}) and \textbf{1.19$\times$} at 100/100\,MHz. On continuous overlap-save stream filtering (\texttt{fir\_halo\_stream\_16x128}), exact chunk splits deliver \textbf{1.05$\times$} (150/75\,MHz) and \textbf{1.19$\times$} (100/100\,MHz).
 
-  \item \textbf{Why Naive Dynamic Policies (\texttt{greedy}, \texttt{steal}) Collapsed on Asymmetry and Coarse Tasks:}
-  Without cost models, \texttt{greedy} and \texttt{steal} lose Graham's uniform-machine bound catastrophically. On \texttt{fir\_2x1024\_t16} (two coarse blocks), M0+ claims one block and runs for $\sim 2000\,\mu\text{s}$ while M4 finishes in $\sim 343\,\mu\text{s}$ (\textbf{0.33$\times$} slowdown). Even worse, on \texttt{fp32\_biquad\_16x64} and \texttt{mixed\_fp32\_12\_thresh\_12}, M0+ grabs just a single soft-float FP32 job ($1226\,\mu\text{s}$, visible as the long purple bar in Figure~\ref{fig:tl}A), crashing both policies to \textbf{0.14--0.29$\times$}. On \texttt{mixed\_fir4\_thresh8\_coarse}, \texttt{steal} splits 50/50 blindly and forces M0+ to execute slow FIRs ($0.60\times$).
+  \item \textbf{Why Cost-Blind Dynamic Policies (\texttt{greedy}, \texttt{steal}) Collapsed on Asymmetry and Coarse Tasks:}
+  Without cost models, \texttt{greedy} and \texttt{steal} lose Graham's identical-core bound whenever one core is far slower on a given operation. On \texttt{fir\_2x1024\_t16} (two large blocks), M0+ claims one block and runs for $\sim 2000\,\mu\text{s}$ while M4 finishes in $\sim 343\,\mu\text{s}$ (\textbf{0.33$\times$} slowdown). Even more dramatically, on \texttt{fp32\_biquad\_16x64} and \texttt{mixed\_fp32\_12\_thresh\_12}, M0+ picks up a single software-emulated FP32 task ($1226\,\mu\text{s}$, visible as the long purple bar in Figure~\ref{fig:tl}A), slowing both policies down to \textbf{0.14--0.29$\times$}. On \texttt{mixed\_fir4\_thresh8\_coarse}, \texttt{steal} splits tasks 50/50 blindly and forces M0+ to run slow FIR blocks ($0.60\times$).
 
   \item \textbf{Why Dynamic \texttt{steal} and \texttt{greedy} Won Under Unpredictable Variance:}
-  Static optimality relies on accurate cost predictions. On \texttt{mixed\_mispredicted} at 100/100\,MHz, a $4\times$ underestimate tricks \texttt{static\_aot} into giving M0+ too many jobs ($767\,\mu\text{s}$ vs.\ M4's $474\,\mu\text{s}$), dropping it to \textbf{0.93$\times$} while dynamic \texttt{greedy}/\texttt{steal} rebalance online to \textbf{1.16$\times$}. Even more strikingly, on \texttt{sort\_data\_dep\_24x64} (Figure~\ref{fig:tl}B), static models see only uniform random expectations, leaving \texttt{static\_aot} with a $525\,\mu\text{s}$ M0+ tail at 100/100\,MHz ($896.8$ vs.\ $1422.1\,\mu\text{s}$, \textbf{1.43$\times$}); by contrast, \texttt{steal} steals 62 times across 31 trials to balance M4 and M0+ within $5\,\mu\text{s}$ ($1149.5$ vs.\ $1154.7\,\mu\text{s}$), achieving \textbf{1.68$\times$}, while \texttt{greedy} wins at 150/75\,MHz (\textbf{1.30$\times$} vs.\ $1.23\times$ AOT).
+  Static optimality depends on accurate cost predictions. On \texttt{mixed\_mispredicted} at 100/100\,MHz, a $4\times$ prediction underestimate tricks \texttt{static\_aot} into overloading M0+ ($767\,\mu\text{s}$ vs.\ M4's $474\,\mu\text{s}$), dropping it to \textbf{0.93$\times$} while dynamic \texttt{greedy} and \texttt{steal} rebalance online to \textbf{1.16$\times$}. Likewise, on \texttt{sort\_data\_dep\_24x64} (Figure~\ref{fig:tl}B), static models can only plan for average window disorder, leaving \texttt{static\_aot} with a $525\,\mu\text{s}$ M0+ tail at 100/100\,MHz ($896.8$ vs.\ $1422.1\,\mu\text{s}$, \textbf{1.43$\times$}); by contrast, \texttt{steal} steals 62 times across 31 trials to balance M4 and M0+ within $5\,\mu\text{s}$ ($1149.5$ vs.\ $1154.7\,\mu\text{s}$), reaching \textbf{1.68$\times$}, while \texttt{greedy} leads at 150/75\,MHz (\textbf{1.30$\times$} vs.\ $1.23\times$ AOT).
 
-  \item \textbf{Why Online Cost-Aware Policies (\texttt{static}, \texttt{cost\_aware}) Lost Margin on Short/Tiny Batches:}
-  On pure FP32 (\texttt{fp32\_biquad\_16x64}), \texttt{static}, \texttt{cost\_aware}, and \texttt{static\_aot} all correctly skip M0+, yet still run at $0.81\text{--}0.90\times$ vs.\ \texttt{m4\_only} ($196\text{--}219\,\mu\text{s}$ vs.\ $176\,\mu\text{s}$) due to batch reset, bounds validation, and online planning. On \texttt{fir\_32x1\_t8} ($24.85\,\mu\text{s}$ total sequential time), our linear FIR cost fit over $S\in\{64, 256\}$ slightly over-predicted $S=1$, preventing \texttt{static}/\texttt{static\_aot} from triggering their skip-offload gates ($0.26\text{--}0.47\times$). Meanwhile, \texttt{cost\_aware} adds per-claim lock tax on top of sorting, keeping it slightly behind \texttt{static\_aot} on predictable batches, though its tail guard consistently prevents \texttt{0.33$\times$} straggler collapses ($0.99\times$ on \texttt{fir\_2x1024\_t16}).
+  \item \textbf{Why Online Cost-Aware Policies (\texttt{static}, \texttt{cost\_aware}) Lost Margin on Very Short Batches:}
+  On pure FP32 filtering (\texttt{fp32\_biquad\_16x64}), \texttt{static}, \texttt{cost\_aware}, and \texttt{static\_aot} all correctly keep M0+ asleep, yet still run at $0.81\text{--}0.90\times$ relative to \texttt{m4\_only} ($196\text{--}219\,\mu\text{s}$ vs.\ $176\,\mu\text{s}$) due to batch setup, descriptor initialization, and planning work. On the tiny 1-sample batch (\texttt{fir\_32x1\_t8}, $24.85\,\mu\text{s}$ sequentially), our linear FIR cost fit slightly over-predicted 1-sample tasks, preventing the skip gates from turning M0+ off ($0.26\text{--}0.47\times$). Meanwhile, \texttt{cost\_aware} pays per-claim lock cost on top of ratio sorting, trailing \texttt{static\_aot} on predictable batches, though its live tail guard consistently prevents $0.33\times$ straggler failures ($0.99\times$ on \texttt{fir\_2x1024\_t16}).
 \end{enumerate}
 
 \subsection{Comparison Against the Theoretical Best Achievable}
-How close do our policies come to the physical limits of the PSoC~6 silicon? With M0+/M4 solo speed ratio $R = T_{\text{M0+}}/T_{\text{M4}}$, an idealized zero-contention dual-core system is capped at $S_{\text{ideal}} = 1 + 1/R$. Including our directly measured shared-SRAM contention slowdowns---M4 slowdown $\alpha_4$ ($10.9\text{--}15.4\%$) and M0+ slowdown $\alpha_0$ ($\sim 4\%$)---the physical throughput ceiling tightens to:
+How close do our schedulers get to the physical throughput limits of PSoC~6? Suppose M0+ is $R$ times slower than M4 when running alone on a workload ($R = T_{\text{M0+}}/T_{\text{M4}}$). Without bus interference, adding M0+ would yield at most an ideal speedup of $1 + 1/R$. Including our directly measured shared-memory contention slowdowns---M4's slowdown factor $\alpha_4$ ($10.9\text{--}15.4\%$) and M0+'s slowdown factor $\alpha_0$ ($\sim 4\%$)---the physical throughput ceiling tightens to the sum of both cores' contended speeds:
 \begin{equation}
   S_{\max} = \frac{1}{1 + \alpha_4} + \frac{1}{R(1 + \alpha_0)}
 \end{equation}
@@ -358,25 +397,25 @@ How close do our policies come to the physical limits of the PSoC~6 silicon? Wit
 \texttt{sort\_data\_dep\_24x64} (100/100\,MHz) & 1.11$\times$ & 1.90$\times$ & 1.76$\times$ & \textbf{1.68$\times$} (\texttt{steal}) & \textbf{95\%} despite organic variance \\
 \bottomrule
 \end{tabular}}
-\caption{Measured speedups vs.\ contention-adjusted theoretical best achievable ($S_{\max}$).}
+\caption{Measured speedups versus the contention-adjusted physical throughput ceiling ($S_{\max}$).}
 \label{tab:ceil}
 \end{table}
 
-Table~\ref{tab:ceil} reveals why seemingly modest 150/75\,MHz speedups represent near-optimal hardware utilization: on 150/75\,MHz DSP FIR ($R=4.88\times$), bus contention consumes nearly half of the theoretical $+20\%$ gain from adding M0+, leaving an absolute physical ceiling of $1.10\times$---and \texttt{static\_aot} captures \textbf{97\%} ($1.07\times$). Similarly, on FP32 Biquad ($R=111\times$), $S_{\max} = 0.91\times < 1.00\times$ proves theoretically that skipping M0+ is optimal, whereas on 100/100\,MHz Sorting ($R=1.11\times$), dynamic \texttt{steal} achieves \textbf{95\%} ($1.68\times$ vs.\ $1.76\times$). Finally, offline exact additive optimization (\texttt{exact\_additive\_optimum}) confirms on-MCU \texttt{static} matches the mathematically exact partition \textbf{1.0000$\times$} on 14 of 16 independent workloads, proving that \texttt{static\_aot}'s gains come specifically from contention awareness and eliminating on-MCU planning time.
+Table~\ref{tab:ceil} explains why seemingly modest 150/75\,MHz speedups represent near-optimal hardware utilization: on 150/75\,MHz DSP FIR ($R=4.88\times$), shared-bus contention absorbs roughly half of the theoretical $+20\%$ gain from adding M0+, leaving an absolute physical limit of $1.10\times$---and \texttt{static\_aot} achieves \textbf{97\%} ($1.07\times$). On FP32 Biquad ($R=111\times$), $S_{\max} = 0.91\times < 1.00\times$ confirms mathematically that keeping M0+ asleep is optimal, whereas on 100/100\,MHz Sorting ($R=1.11\times$), dynamic \texttt{steal} reaches \textbf{95\%} ($1.68\times$ vs.\ $1.76\times$). Finally, offline exact enumeration without contention confirms that on-device \texttt{static} already matches the exact cost-additive partition \textbf{1.0000$\times$} on 14 of 16 independent workloads, demonstrating that \texttt{static\_aot}'s gains come specifically from modeling bus contention and eliminating runtime sorting overhead.
 
 \section{Future Work}
-Three XLA/HLO-inspired extensions remain directly ahead: (1)~\textbf{Operator Fusion} (\texttt{FIR + Threshold}) to eliminate \texttt{mid\_buf} SRAM round-trips and DAG unlock locks on \texttt{dag\_12ch\_fir\_thresh}; (2)~\textbf{Liveness-Based \texttt{BufferAssignment}} to reuse shared SRAM slots across deeper pipelines; and (3)~\textbf{Async DMA \& Streaming ISR Queues} to overlap CPU compute with peripheral transfers under live arrival jitter.
+Three compiler-inspired extensions remain directly ahead: (1)~\textbf{Operator Fusion} (merging \texttt{FIR + Threshold} into one kernel) to eliminate intermediate shared-SRAM round-trips and DAG unlock locks on pipelined workloads; (2)~\textbf{Liveness-Based Buffer Reuse} so deeper pipelines share memory slots across non-overlapping stages inside our 16\,KB limit; and (3)~\textbf{Asynchronous Direct Memory Access (DMA) and Interrupt Queues} to overlap dual-core signal processing with live sensor arrivals.
 
 \section{References}
 \begin{enumerate}
-  \item Infineon Technologies, \emph{PSoC 6 MCU Dual-CPU Architecture \& IPC Hardware Drivers (ModusToolbox PDL v3.25.0)}.
+  \item Infineon Technologies, \emph{PSoC~6 MCU Dual-CPU Architecture \& IPC Hardware Drivers (ModusToolbox Peripheral Driver Library v3.25.0)}.
   \item Avrim Blum, \emph{CMU 15-854 Lecture 3: Makespan Scheduling}, \url{https://www.cs.cmu.edu/afs/cs/academic/class/15854-f05/www/scribe/lec03.pdf}.
   \item J.\ K.\ Lenstra, D.\ B.\ Shmoys, \'E.\ Tardos, ``Approximation algorithms for scheduling unrelated parallel machines,'' \emph{Mathematical Programming}, 1990.
-  \item H.\ Topcuoglu, S.\ Hariri, M.-Y.\ Wu, ``Performance-effective and low-complexity task scheduling for heterogeneous computing (HEFT),'' \emph{IEEE TPDS}, 2002.
-  \item OpenXLA / XLA Compiler Architecture (\texttt{LatencyHidingScheduler}, \texttt{InstructionFusion},\\ \texttt{BufferAssignment}), \url{https://openxla.org/xla}.
+  \item H.\ Topcuoglu, S.\ Hariri, M.-Y.\ Wu, ``Performance-effective and low-complexity task scheduling for heterogeneous computing (HEFT),'' \emph{IEEE Transactions on Parallel and Distributed Systems}, 2002.
+  \item OpenXLA Project, \emph{XLA Compiler Architecture Documentation}, \url{https://openxla.org/xla}.
 \end{enumerate}
 
 \section{Work Distribution}
-Both team members collaborated on architecture design, experimental methodology, and report writing. \textbf{Catherine Li} led initial dual-core PSoC 6 hardware bring-up, UART/serial debugging, initial per-core FIR profiling, M0+ 16\,KiB SRAM linker expansion, and milestone evaluation. \textbf{Jason Tang} implemented the FIR, halo, Threshold, Reduce, FP32, and Sort kernels, unified runtime + DAG/refcount engine, host AOT contention-aware compiler, automated KitProg3 sweeps, host/hardware verification, and final figures.
+Both team members collaborated on architecture design, experimental methodology, and report writing. \textbf{Catherine Li} led initial dual-core PSoC~6 hardware bring-up, serial console debugging, initial per-core FIR profiling, M0+ 16\,KB SRAM linker expansion, and milestone evaluation. \textbf{Jason Tang} implemented the FIR, halo, Threshold, Reduce, FP32, and Sort kernels, unified runtime and DAG dependency engine, host AOT contention-aware compiler, automated hardware test sweeps, host/hardware verification, and final figures.
 
 \end{document}
