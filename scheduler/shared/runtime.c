@@ -113,6 +113,8 @@ static bool has_unclaimed_eligible_job(uint32_t core)
     return false;
 }
 
+// estimate the longest remaining dependency path from each job
+// larger ranks give priority to work that could hold up later jobs
 static void compute_upward_ranks(void)
 {
     /* Assumes job IDs are in topological order (all predecessors < job_id). */
@@ -138,6 +140,8 @@ static void compute_upward_ranks(void)
     }
 }
 
+// called while holding the queue lock; remove the job from the ready set
+// remaining_m4_total tracks the estimated M4 cost of jobs not yet claimed
 static void mark_claimed(uint32_t job_id, uint32_t core)
 {
     rt_job_t *job = &rt_shared.jobs[job_id];
@@ -373,6 +377,7 @@ static void execute_job(uint32_t id, uint32_t core)
     }
 }
 
+// load the job order already computed on the host; no placement search here
 void rt_load_aot_plan(const uint8_t *m4_jobs, uint32_t m4_count,
                       const uint8_t *m0_jobs, uint32_t m0_count)
 {
@@ -426,6 +431,7 @@ void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
         rt_shared.steals[c] = 0U;
         rt_shared.lock_acquires[c] = 0U;
         rt_shared.q_head[c] = 0U;
+        // preserve the preloaded AOT lists; other policies rebuild their queues
         if (policy != RT_POLICY_STATIC_AOT)
         {
             rt_shared.q_tail[c] = 0U;
@@ -458,6 +464,9 @@ void rt_reset_batch_state(uint32_t policy, uint32_t fir_k4, uint32_t fir_k0,
     }
 }
 
+//////////// STATIC ASSIGNMENT ////////////
+
+// choose all job placements before execution; no redistribution afterward
 static void plan_static_assignment(void)
 {
     uint8_t order[RT_MAX_JOBS];
@@ -469,6 +478,7 @@ static void plan_static_assignment(void)
 
     if (rt_shared.has_deps != 0U)
     {
+        // prioritize long dependency paths so their successors can start sooner
         compute_upward_ranks();
         for (uint32_t i = 1U; i < n; ++i)
         {
@@ -491,6 +501,7 @@ static void plan_static_assignment(void)
     }
     else
     {
+        // independent jobs: place expensive jobs first, using the slower-core cost
         for (uint32_t i = 1U; i < n; ++i)
         {
             const uint8_t key = order[i];
@@ -515,6 +526,7 @@ static void plan_static_assignment(void)
         }
     }
 
+    // predicted finish times in relative timer ticks, not current hardware time
     uint32_t core_avail[2] = {0U, 0U};
     uint32_t pred_finish[RT_MAX_JOBS];
     uint8_t pred_core[RT_MAX_JOBS];
@@ -533,6 +545,7 @@ static void plan_static_assignment(void)
             {
                 continue;
             }
+            // a job must wait for both its core and all of its inputs to be ready
             uint32_t pred_ready = 0U;
             if (rt_shared.has_deps != 0U)
             {
@@ -542,6 +555,7 @@ static void plan_static_assignment(void)
                 {
                     const uint32_t pid = rt_shared.pred_edges[pstart + k];
                     uint32_t ready_t = pred_finish[pid];
+                    // charge a handoff only when the producer ran on the other core
                     if (pred_core[pid] != c)
                     {
                         ready_t += rt_shared.handoff_cost_ticks;
@@ -552,6 +566,7 @@ static void plan_static_assignment(void)
                     }
                 }
             }
+            // M0+ wakeup is paid once, when assigning its first job
             const uint32_t coord = (c == 1U && rt_shared.q_tail[1] == 0U) ?
                                    rt_shared.wake_cost_ticks : 0U;
             const uint32_t start = (core_avail[c] > pred_ready) ?
@@ -559,6 +574,7 @@ static void plan_static_assignment(void)
             finish[c] = start + job->est_ticks[c] + coord;
         }
 
+        // prefer the earliest predicted finish; ties go to M4
         const uint32_t best_c = (finish[0] <= finish[1]) ? 0U : 1U;
         const uint32_t tail = rt_shared.q_tail[best_c];
         rt_shared.queue_items[best_c][tail] = (uint8_t)j;
@@ -574,6 +590,9 @@ static void plan_static_assignment(void)
     }
 }
 
+//////////// WORK STEALING SETUP ////////////
+
+// seed the queues without a cost model; workers can rebalance later
 static void init_steal_deques(void)
 {
     uint8_t m0_capable[RT_MAX_JOBS];
@@ -581,6 +600,7 @@ static void init_steal_deques(void)
 
     for (uint32_t j = 0U; j < rt_shared.job_count; ++j)
     {
+        // only queue ready jobs; dependency completion will enqueue the rest
         if (rt_shared.jobs[j].remaining_deps != 0U)
         {
             continue;
@@ -595,6 +615,7 @@ static void init_steal_deques(void)
         }
     }
 
+    // split movable work roughly in half; M4-only jobs were queued separately
     const uint32_t m4_share = (m0_cap_count + 1U) / 2U;
     for (uint32_t i = 0U; i < m0_cap_count; ++i)
     {
@@ -603,6 +624,9 @@ static void init_steal_deques(void)
     }
 }
 
+//////////// COST-AWARE SETUP ////////////
+
+// build per-core preferences and check whether waking M0+ is worthwhile
 static void prepare_cost_aware(void)
 {
     if (rt_shared.has_deps != 0U)
@@ -627,10 +651,13 @@ static void prepare_cost_aware(void)
         const uint32_t e4 = rt_shared.jobs[j].est_ticks[0];
         const uint32_t e0 = rt_shared.jobs[j].est_ticks[1];
         const uint32_t denom = (e4 > 0U) ? e4 : 1U;
+        // ratio is M0+ time / M4 time, scaled by 1024 to avoid floating point
+        // a large ratio means the job benefits more from running on M4
         if (e0 < (1U << 22U))
         {
             ratio[j] = (e0 << 10U) / denom;
         }
+        // avoid overflowing the left shift for large estimates
         else
         {
             ratio[j] = e0 / ((denom >> 10U) + 1U);
@@ -647,6 +674,8 @@ static void prepare_cost_aware(void)
         rt_shared.queue_items[0][j] = (uint8_t)j;
     }
 
+    // skip M0+ if even its cheapest job cannot finish before solo M4
+    // also skip when wakeup and claim costs consume the expected benefit
     if (min_m0_plus_wake >= total_m4 ||
         total_m4 <= rt_shared.wake_cost_ticks + (n * rt_shared.claim_cost_ticks) / 2U)
     {
@@ -654,6 +683,7 @@ static void prepare_cost_aware(void)
         return;
     }
 
+    // M4 favors long dependency paths, then jobs with the largest speed advantage
     for (uint32_t i = 1U; i < n; ++i)
     {
         const uint8_t k4 = rt_shared.queue_items[0][i];
@@ -691,6 +721,7 @@ static void prepare_cost_aware(void)
         rt_shared.queue_items[0][p4] = k4;
     }
 
+    // M0+ prefers the opposite end: jobs where its slowdown is relatively small
     if (rt_shared.has_deps == 0U)
     {
         for (uint32_t i = 0U; i < n; ++i)
@@ -743,6 +774,7 @@ static void prepare_cost_aware(void)
 
     /* Simulate two-cursor dynamic schedule with wake & per-job claim overhead
      * to decide whether waking M0+ can beat zero-lock solo M4 execution. */
+    // this quick estimate does not simulate dependency release times or SRAM contention
     uint8_t sim_done[RT_MAX_JOBS];
     memset(sim_done, 0, n);
     uint32_t avail4 = 0U;
@@ -795,6 +827,7 @@ static void prepare_cost_aware(void)
         }
     }
 
+    // use solo M4 if this estimated two-core schedule has no completion-time benefit
     const uint32_t est_par = (taken0 > 0U && avail0 > avail4) ? avail0 : avail4;
     if (taken0 == 0U || est_par >= total_m4)
     {
@@ -802,6 +835,9 @@ static void prepare_cost_aware(void)
     }
 }
 
+//////////// POLICY DISPATCH ////////////
+
+// M4 prepares the selected policy once per batch, then wakes M0+ if needed
 bool rt_m4_prepare_and_start(uint32_t generation, bool *woke_m0_out)
 {
     bool wake_m0 = false;
@@ -838,6 +874,7 @@ bool rt_m4_prepare_and_start(uint32_t generation, bool *woke_m0_out)
         rt_shared.plan_ticks = rt_now_ticks() - p0;
         wake_m0 = (rt_shared.m0_skipped == 0U);
     }
+    // AOT already has its lists; it reuses the static execution loop below
     else if (rt_shared.policy == RT_POLICY_STATIC_AOT)
     {
         rt_shared.plan_ticks = 0U;
@@ -861,6 +898,9 @@ bool rt_m4_prepare_and_start(uint32_t generation, bool *woke_m0_out)
     return true;
 }
 
+//////////// POLICY EXECUTION ////////////
+
+// first available core takes the lowest-index ready job it is allowed to run
 static void run_greedy_loop(uint32_t core)
 {
     for (;;)
@@ -890,6 +930,7 @@ static void run_greedy_loop(uint32_t core)
                                  (!all_claimed && has_unclaimed_eligible_job(core));
         rt_lock_release(core);
 
+        // computation happens after releasing the lock so both cores can run
         if (picked != RT_NO_JOB)
         {
             execute_job(picked, core);
@@ -902,6 +943,7 @@ static void run_greedy_loop(uint32_t core)
         {
             return;
         }
+        // no ready job yet; another core may still be producing its inputs
         else
         {
             rt_nop();
@@ -909,6 +951,7 @@ static void run_greedy_loop(uint32_t core)
     }
 }
 
+// follow the fixed list from either on-board static planning or the host AOT plan
 static void run_static_loop(uint32_t core)
 {
     if (rt_shared.m0_skipped != 0U && core == 1U)
@@ -920,6 +963,7 @@ static void run_static_loop(uint32_t core)
     {
         const uint32_t id = rt_shared.queue_items[core][i];
         rt_job_t *job = &rt_shared.jobs[id];
+        // keep the assigned order, but wait until this job's predecessors finish
         if (rt_shared.has_deps != 0U)
         {
             uint32_t spins = 0U;
@@ -940,6 +984,8 @@ static void run_static_loop(uint32_t core)
             rt_shared.error[core] = 3U;
             return;
         }
+        // lists give exclusive ownership, so claiming needs no queue lock
+        // execute_job still synchronizes dependency updates when required
         job->owner = (uint8_t)core;
         job->claims = 1U;
         job->state = RT_STATE_RUNNING;
@@ -955,6 +1001,7 @@ static void run_static_loop(uint32_t core)
     }
 }
 
+// use local ready work first; steal an unstarted job when no local job can run
 static void run_steal_loop(uint32_t core)
 {
     const uint32_t other = 1U - core;
@@ -987,6 +1034,7 @@ static void run_steal_loop(uint32_t core)
                 }
             }
         }
+        // take from the peer's back so it can keep working from its front
         if (picked == RT_NO_JOB)
         {
             const uint32_t ohead = rt_shared.q_head[other];
@@ -1020,6 +1068,7 @@ static void run_steal_loop(uint32_t core)
                                  (!all_claimed && has_unclaimed_eligible_job(core));
         rt_lock_release(core);
 
+        // moving and claiming a job is protected; its computation is not locked
         if (picked != RT_NO_JOB)
         {
             execute_job(picked, core);
@@ -1039,6 +1088,7 @@ static void run_steal_loop(uint32_t core)
     }
 }
 
+// claim ready jobs in each core's preference order, with a live M0+ tail check
 static void run_cost_aware_loop(uint32_t core)
 {
     if (rt_shared.m0_skipped != 0U)
@@ -1087,9 +1137,11 @@ static void run_cost_aware_loop(uint32_t core)
             }
         }
 
+        // avoid giving M0+ a job that would outlast the estimated remaining M4 work
         if (picked != RT_NO_JOB && core == 1U)
         {
             const uint32_t t_now = rt_now_ticks();
+            // include the current M4 job only if its estimated finish is still ahead
             const int32_t m4_active = (int32_t)(rt_shared.m4_active_est_end - t_now);
             const uint32_t rem_m4 =
                 (m4_active > 0 ? (uint32_t)m4_active : 0U) +
@@ -1114,6 +1166,7 @@ static void run_cost_aware_loop(uint32_t core)
         }
 
         const bool all_claimed = (rt_shared.claimed_count >= rt_shared.job_count);
+        // keep waiting if unfinished dependencies could release more useful work
         const bool pending_deps = (rt_shared.pending_deps_jobs > 0U);
         const bool more_for_me = (picked != RT_NO_JOB) ||
                                  (!all_claimed && !m0_declined_tail &&
@@ -1144,6 +1197,7 @@ static void run_cost_aware_loop(uint32_t core)
     }
 }
 
+// core 0 is M4, core 1 is M0+; every claimed job runs to completion
 void rt_run_core(uint32_t core)
 {
     if (rt_shared.policy == RT_POLICY_M0_ONLY ||
@@ -1186,6 +1240,7 @@ void rt_run_core(uint32_t core)
     }
 
     rt_dmb();
+    // publish completion for this batch only after all local work has finished
     rt_shared.done_epoch[core] = rt_shared.epoch;
     rt_dmb();
 }

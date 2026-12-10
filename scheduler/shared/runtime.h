@@ -37,13 +37,13 @@ enum
 
 enum
 {
-    RT_POLICY_M4_ONLY = 0,
-    RT_POLICY_M0_ONLY = 1,
-    RT_POLICY_GREEDY = 2,
-    RT_POLICY_STATIC = 3,
-    RT_POLICY_STEAL = 4,
-    RT_POLICY_COST_AWARE = 5,
-    RT_POLICY_STATIC_AOT = 6
+    RT_POLICY_M4_ONLY = 0, // sequential reference
+    RT_POLICY_M0_ONLY = 1, // per-core calibration
+    RT_POLICY_GREEDY = 2, // first available eligible core
+    RT_POLICY_STATIC = 3, // fixed assignment planned on M4
+    RT_POLICY_STEAL = 4, // local queues with work stealing
+    RT_POLICY_COST_AWARE = 5, // per-core preferences and a straggler check
+    RT_POLICY_STATIC_AOT = 6 // fixed assignment computed on the host
 };
 
 enum
@@ -68,6 +68,7 @@ typedef struct
     volatile uint8_t owner;
     volatile uint8_t claims;
     volatile uint8_t remaining_deps;
+    // predicted execution cost in common timer ticks: [0] M4, [1] M0+
     uint32_t est_ticks[2];
     volatile uint32_t start_tick;
     volatile uint32_t end_tick;
@@ -89,6 +90,7 @@ typedef struct
     uint32_t handoff_cost_ticks;
     uint32_t claim_cost_ticks;
 
+    // bit j is set when job j is ready and has not been claimed
     volatile uint32_t ready_mask;
     volatile uint32_t claimed_count;
     volatile uint32_t done_epoch[2];
@@ -99,6 +101,7 @@ typedef struct
     volatile uint32_t m0_skipped;
     volatile uint32_t m4_active_est_end;
     volatile uint32_t plan_ticks;
+    // estimated M4 cost of unclaimed jobs; excludes the active M4 job
     volatile uint32_t remaining_m4_total;
     volatile uint32_t pending_deps_jobs;
 
@@ -110,9 +113,11 @@ typedef struct
     uint8_t pred_count[RT_MAX_JOBS];
     uint8_t pred_edges[RT_MAX_EDGES];
 
+    // static/AOT: fixed job lists; steal: deques; cost-aware: preference lists
     uint8_t queue_items[2][RT_MAX_JOBS];
     volatile uint32_t q_head[2];
     volatile uint32_t q_tail[2];
+    // estimated longest remaining path, used to prioritize dependency chains
     uint32_t job_rank[RT_MAX_JOBS];
 
     fir_plan_t plans[RT_MAX_FIR_PLANS];
