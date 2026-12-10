@@ -1,5 +1,8 @@
-#ifndef MCU_GREEDY_BATCH_H
-#define MCU_GREEDY_BATCH_H
+#ifndef SCHEDULER_SHARED_GREEDY_BATCH_H_
+#define SCHEDULER_SHARED_GREEDY_BATCH_H_
+
+#include <stdbool.h>
+#include <stdint.h>
 
 #include "fir.h"
 
@@ -11,39 +14,49 @@
 #define BATCH_CLAIM_CHANNEL 9U
 #define BATCH_INTERRUPT 8U
 #define BATCH_NO_JOB UINT32_MAX
-enum { BATCH_M4_ONLY, BATCH_M0_ONLY, BATCH_GREEDY };
-enum { BATCH_UNCLAIMED, BATCH_RUNNING, BATCH_DONE };
 
-typedef struct
-{
-    fir_plan_t plan;
-    uint32_t samples, input_offset, output_offset;
-    volatile uint32_t state, owner, claims, start_tick, end_tick;
-} batch_job_t;
+enum { kBatchM4Only = 0, kBatchM0Only = 1, kBatchGreedy = 2 };
+enum { kBatchUnclaimed = 0, kBatchRunning = 1, kBatchDone = 2 };
 
-typedef struct
-{
-    uint32_t guard_begin;
-    volatile uint32_t ready, epoch;
-    uint32_t mode, job_count, total_samples, kernel[2], trace;
-    volatile uint32_t next_job, done_epoch[2], completed[2], error[2];
-    batch_job_t jobs[BATCH_MAX_JOBS];
-    int16_t input[BATCH_POOL_SAMPLES];
-    int32_t output[BATCH_OUTPUT_SAMPLES];
-    uint32_t guard_end;
-} batch_shared_t;
+typedef struct {
+  FirPlan plan;
+  uint32_t samples;
+  uint32_t input_offset;
+  uint32_t output_offset;
+  volatile uint32_t state;
+  volatile uint32_t owner;
+  volatile uint32_t claims;
+  volatile uint32_t start_tick;
+  volatile uint32_t end_tick;
+} BatchJob;
 
-extern batch_shared_t greedy_shared;
+// Bounded shared-SRAM FIR batch arena; IPC channel 9 protects next_job claims.
+typedef struct {
+  uint32_t guard_begin;
+  volatile uint32_t ready;
+  volatile uint32_t epoch;
+  uint32_t mode;
+  uint32_t job_count;
+  uint32_t total_samples;
+  uint32_t kernel[2];
+  uint32_t trace;
+  volatile uint32_t next_job;
+  volatile uint32_t done_epoch[2];
+  volatile uint32_t completed[2];
+  volatile uint32_t error[2];
+  BatchJob jobs[BATCH_MAX_JOBS];
+  int16_t input[BATCH_POOL_SAMPLES];
+  int32_t output[BATCH_OUTPUT_SAMPLES];
+  uint32_t guard_end;
+} BatchSharedState;
 
-/* The controller prepares a bounded immutable batch only after the previous
- * wake channel is released. Kernels/offsets/plans stay fixed until both workers
- * finish. Claim channel 9 protects only next_job and ownership, never a kernel.
- * Each output range is exclusive to the worker that claims its descriptor. */
-bool batch_worker_init(void);
-void batch_worker_loop(void);
-void batch_run_core(uint32_t core);
-bool batch_notify_worker(uint32_t epoch);
-bool batch_worker_finished(uint32_t epoch);
-int greedy_benchmark_main(void);
+extern BatchSharedState greedy_shared;
 
-#endif
+bool BatchWorkerInit(void);
+void BatchWorkerLoop(void);
+void BatchRunCore(uint32_t core);
+bool BatchNotifyWorker(uint32_t epoch);
+bool BatchWorkerFinished(uint32_t epoch);
+int GreedyBenchmarkMain(void);
+
+#endif  // SCHEDULER_SHARED_GREEDY_BATCH_H_

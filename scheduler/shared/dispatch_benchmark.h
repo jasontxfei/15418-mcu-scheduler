@@ -1,4 +1,7 @@
-#ifndef MCU_DISPATCH_BENCHMARK_H
-#define MCU_DISPATCH_BENCHMARK_H
-int dispatch_benchmark_main(void);
-#endif
+#ifndef SCHEDULER_SHARED_DISPATCH_BENCHMARK_H_
+#define SCHEDULER_SHARED_DISPATCH_BENCHMARK_H_
+
+// Entry point for the single-slot IPC correctness and latency benchmark.
+int DispatchBenchmarkMain(void);
+
+#endif  // SCHEDULER_SHARED_DISPATCH_BENCHMARK_H_
