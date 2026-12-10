@@ -28,11 +28,15 @@ WORKLOAD_NAMES = [
     'mixed_mispredicted',
     'dag_12ch_fir_thresh',
     'dag_10ch_fir_thresh_reduce',
+    'fp32_biquad_16x64',
+    'mixed_fp32_12_thresh_12',
+    'sort_data_dep_24x64',
+    'fir_halo_stream_16x128',
 ]
 
 POLICIES = ['m4_only', 'greedy', 'static', 'steal', 'cost_aware', 'static_aot']
 TRACE_POLICIES = ['greedy', 'static', 'steal', 'cost_aware', 'static_aot']
-OP_NAMES = {0: 'noop', 1: 'fir', 2: 'threshold', 3: 'reduce'}
+OP_NAMES = {0: 'noop', 1: 'fir', 2: 'threshold', 3: 'reduce', 4: 'fp32_biquad', 5: 'sort'}
 
 
 def read_symbols():
@@ -168,10 +172,10 @@ def summarize(raw, clock):
     assert one('rbench_core_clock_hz') == clock * 1_000_000
     assert one('rbench_timer_clock_hz') == one('rworker_clock_hz') == timer
     assert one('rbench_timer_ready') == 1
-    assert one('rbench_prechecks') == 5
-    assert one('rbench_cal_count') == 32
-    assert one('rbench_records') == 14 * 6
-    assert one('rbench_traces') == 14 * 5
+    assert one('rbench_prechecks') == 6
+    assert one('rbench_cal_count') == 38
+    assert one('rbench_records') == 18 * 6
+    assert one('rbench_traces') == 18 * 5
 
     guard_begin = raw['shared_header'][0]
     ready = raw['shared_header'][1]
@@ -186,7 +190,7 @@ def summarize(raw, clock):
 
     # Parse calibration records
     cal_w = one('rbench_cal_words')
-    assert cal_w == 39 and len(raw['rbench_cal']) == 32 * cal_w
+    assert cal_w == 39 and len(raw['rbench_cal']) == 38 * cal_w
     cal_rows = []
     for off in range(0, len(raw['rbench_cal']), cal_w):
         op, core, kernel, jobs, samples, taps, trials, verified, *ticks = raw['rbench_cal'][off:off + cal_w]
@@ -204,15 +208,15 @@ def summarize(raw, clock):
             ticks_median=med_ticks,
         ))
 
-    # Parse 14 x 6 benchmark records
+    # Parse 18 x 6 benchmark records
     rec_w = one('rbench_record_words')
-    assert rec_w == 108 and len(raw['rbench_results']) == 84 * rec_w
+    assert rec_w == 110 and len(raw['rbench_results']) == 108 * rec_w
     rows = []
     for off in range(0, len(raw['rbench_results']), rec_w):
         (
-            wid, policy_enum, jobs, nf, nt, nr, has_deps, trials, verified, *rest
+            wid, policy_enum, jobs, nf, nt, nr, nfp, ns, has_deps, trials, verified, *rest
         ) = raw['rbench_results'][off:off + rec_w]
-        assert trials == verified == 31 and wid < 14
+        assert trials == verified == 31 and wid < 18
         ticks, m4, m0 = rest[:31], rest[31:62], rest[62:93]
         plan_ticks, sm4, sm0, lm4, lm0, skip_trials = rest[93:99]
         assert all(a + b == jobs for a, b in zip(m4, m0))
@@ -225,6 +229,8 @@ def summarize(raw, clock):
             fir_jobs=nf,
             thresh_jobs=nt,
             reduce_jobs=nr,
+            fp32_jobs=nfp,
+            sort_jobs=ns,
             has_deps=bool(has_deps),
             ticks=ticks,
             m4_jobs=m4,
@@ -242,9 +248,9 @@ def summarize(raw, clock):
             m0_skipped_trials=skip_trials,
         ))
 
-    # Parse 14 x 5 trace records and verify DAG / overlap invariants
+    # Parse 18 x 5 trace records and verify DAG / overlap invariants
     tr_w = one('rbench_trace_words')
-    assert tr_w == 271 and len(raw['rbench_traces_buf']) == 70 * tr_w
+    assert tr_w == 271 and len(raw['rbench_traces_buf']) == 90 * tr_w
     traces = []
     for off in range(0, len(raw['rbench_traces_buf']), tr_w):
         (

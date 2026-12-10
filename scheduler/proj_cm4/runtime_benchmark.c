@@ -6,12 +6,12 @@
 #include "cybsp.h"
 #include <string.h>
 
-#define RB_WORKLOADS 14U
+#define RB_WORKLOADS 18U
 #define RB_POLICIES 6U
 #define RB_TRACE_POLICIES 5U
 #define RB_TRIALS 31U
 #define RB_WARMUPS 3U
-#define RB_CAL_RECORDS 32U
+#define RB_CAL_RECORDS 38U
 
 #define POISON_I32 0x13572468
 #define POISON_U8 0xA5U
@@ -31,6 +31,7 @@ typedef struct
 typedef struct
 {
     uint32_t workload_id, policy, jobs, fir_jobs, thresh_jobs, reduce_jobs;
+    uint32_t fp32_jobs, sort_jobs;
     uint32_t has_deps, trials, verified;
     uint32_t ticks[RB_TRIALS];
     uint32_t m4_jobs[RB_TRIALS];
@@ -88,6 +89,8 @@ static uint32_t expected_reduce[RT_MAX_REDUCE_OUT];
 static cost_model_t fir_model[2];
 static cost_model_t thresh_model[2];
 static cost_model_t reduce_model[2];
+static cost_model_t fp32_model[2];
+static cost_model_t sort_model[2];
 
 static uint32_t epoch = 0U;
 static uint32_t batch_start = 0U;
@@ -232,7 +235,7 @@ static void poison_outputs_for_jobs(void)
     for (uint32_t j = 0U; j < rt_shared.job_count; ++j)
     {
         const rt_job_t *job = &rt_shared.jobs[j];
-        if (job->op == RT_OP_FIR)
+        if (job->op == RT_OP_FIR || job->op == RT_OP_FP32_BIQUAD || job->op == RT_OP_SORT)
         {
             for (uint32_t n = 0U; n <= job->samples; ++n)
             {
@@ -259,20 +262,55 @@ static void run_m4_direct(void)
         const rt_job_t *job = &rt_shared.jobs[j];
         if (job->op == RT_OP_FIR)
         {
-            if (fk == 0U)
+            const uint32_t hist = (job->param > 0) ? (uint32_t)job->param : 0U;
+            if (hist == 0U)
             {
-                fir_filter_scalar(&rt_shared.plans[job->aux],
-                                  rt_shared.fir_in + job->input_offset,
-                                  rt_shared.mid_buf + job->output_offset,
-                                  job->samples);
+                if (fk == 0U)
+                {
+                    fir_filter_scalar(&rt_shared.plans[job->aux],
+                                      rt_shared.fir_in + job->input_offset,
+                                      rt_shared.mid_buf + job->output_offset,
+                                      job->samples);
+                }
+                else
+                {
+                    fir_filter_dsp(&rt_shared.plans[job->aux],
+                                   rt_shared.fir_in + job->input_offset,
+                                   rt_shared.mid_buf + job->output_offset,
+                                   job->samples);
+                }
             }
             else
             {
-                fir_filter_dsp(&rt_shared.plans[job->aux],
-                               rt_shared.fir_in + job->input_offset,
-                               rt_shared.mid_buf + job->output_offset,
-                               job->samples);
+                if (fk == 0U)
+                {
+                    fir_filter_halo_scalar(&rt_shared.plans[job->aux],
+                                           rt_shared.fir_in + job->input_offset,
+                                           hist,
+                                           rt_shared.mid_buf + job->output_offset,
+                                           job->samples);
+                }
+                else
+                {
+                    fir_filter_halo_dsp(&rt_shared.plans[job->aux],
+                                        rt_shared.fir_in + job->input_offset,
+                                        hist,
+                                        rt_shared.mid_buf + job->output_offset,
+                                        job->samples);
+                }
             }
+        }
+        else if (job->op == RT_OP_FP32_BIQUAD)
+        {
+            fp32_biquad_i16_to_bits(rt_shared.fir_in + job->input_offset,
+                                    rt_shared.mid_buf + job->output_offset,
+                                    job->samples);
+        }
+        else if (job->op == RT_OP_SORT)
+        {
+            sort_i16_to_i32(rt_shared.fir_in + job->input_offset,
+                            rt_shared.mid_buf + job->output_offset,
+                            job->samples);
         }
         else if (job->op == RT_OP_THRESHOLD)
         {
@@ -404,7 +442,7 @@ static bool verify_batch(void)
             return false;
         }
         ++counts[job->owner];
-        if (job->op == RT_OP_FIR)
+        if (job->op == RT_OP_FIR || job->op == RT_OP_FP32_BIQUAD || job->op == RT_OP_SORT)
         {
             for (uint32_t n = 0U; n < job->samples; ++n)
             {
@@ -536,6 +574,67 @@ static void fill_thresh_job(uint32_t id, uint32_t samples, uint32_t in_off,
     job->est_ticks[1] = predict_ticks(&thresh_model[1], samples, 1U);
 }
 
+static void fill_fp32_job(uint32_t id, uint32_t samples, uint32_t in_off,
+                          uint32_t out_off, uint8_t elig, uint32_t *seed)
+{
+    rt_job_t *job = &rt_shared.jobs[id];
+    job->op = RT_OP_FP32_BIQUAD;
+    job->samples = (uint16_t)samples;
+    job->input_offset = (uint16_t)in_off;
+    job->output_offset = (uint16_t)out_off;
+    job->eligible_mask = elig;
+    for (uint32_t n = 0U; n < samples; ++n)
+    {
+        rt_shared.fir_in[in_off + n] =
+            (int16_t)((int32_t)(rng_next(seed) & 65535U) - 32768);
+    }
+    fp32_biquad_i16_to_bits(rt_shared.fir_in + in_off,
+                            expected_mid + out_off,
+                            samples);
+    job->est_ticks[0] = predict_ticks(&fp32_model[0], samples, 1U);
+    job->est_ticks[1] = predict_ticks(&fp32_model[1], samples, 1U);
+}
+
+static void fill_sort_job(uint32_t id, uint32_t samples, uint32_t in_off,
+                          uint32_t out_off, uint32_t regime, uint8_t elig,
+                          uint32_t *seed)
+{
+    rt_job_t *job = &rt_shared.jobs[id];
+    job->op = RT_OP_SORT;
+    job->samples = (uint16_t)samples;
+    job->input_offset = (uint16_t)in_off;
+    job->output_offset = (uint16_t)out_off;
+    job->eligible_mask = elig;
+    for (uint32_t n = 0U; n < samples; ++n)
+    {
+        if (regime == 0U)
+        {
+            rt_shared.fir_in[in_off + n] = (int16_t)(-16000 + (int32_t)n * 500);
+        }
+        else if (regime == 2U)
+        {
+            rt_shared.fir_in[in_off + n] = (int16_t)(16000 - (int32_t)n * 500);
+        }
+        else
+        {
+            rt_shared.fir_in[in_off + n] =
+                (int16_t)((int32_t)(rng_next(seed) & 65535U) - 32768);
+        }
+    }
+    if (regime == 0U && samples >= 12U)
+    {
+        const int16_t t0 = rt_shared.fir_in[in_off];
+        rt_shared.fir_in[in_off] = rt_shared.fir_in[in_off + 1U];
+        rt_shared.fir_in[in_off + 1U] = t0;
+        const int16_t t1 = rt_shared.fir_in[in_off + 10U];
+        rt_shared.fir_in[in_off + 10U] = rt_shared.fir_in[in_off + 11U];
+        rt_shared.fir_in[in_off + 11U] = t1;
+    }
+    sort_i16_to_i32(rt_shared.fir_in + in_off, expected_mid + out_off, samples);
+    job->est_ticks[0] = predict_ticks(&sort_model[0], samples, samples);
+    job->est_ticks[1] = predict_ticks(&sort_model[1], samples, samples);
+}
+
 static bool run_cal_point(uint32_t cal_idx, uint32_t op, uint32_t core,
                           uint32_t kernel, uint32_t jobs, uint32_t samples,
                           uint32_t taps, uint32_t *median_out)
@@ -593,6 +692,22 @@ static bool run_cal_point(uint32_t cal_idx, uint32_t op, uint32_t core,
             job->input_offset = (uint16_t)off;
             job->aux = (uint16_t)j;
             job->eligible_mask = RT_CORE_ANY;
+        }
+    }
+    else if (op == RT_OP_FP32_BIQUAD)
+    {
+        for (uint32_t j = 0U; j < jobs; ++j)
+        {
+            fill_fp32_job(j, samples, j * samples, j * (samples + 1U),
+                          RT_CORE_ANY, &seed);
+        }
+    }
+    else if (op == RT_OP_SORT)
+    {
+        for (uint32_t j = 0U; j < jobs; ++j)
+        {
+            fill_sort_job(j, samples, j * samples, j * (samples + 1U),
+                          1U, RT_CORE_ANY, &seed);
         }
     }
     else
@@ -915,6 +1030,45 @@ static bool calibrate_costs(void)
             (uint32_t)(((uint64_t)(conc_med - solo_2) * 1024ULL) / solo_2) : 0U;
     }
 
+    /* Profile FP32 Biquad (Records 32-35): 2 cores x 2 sizes = 4 records */
+    {
+        static const uint32_t fp_jobs[2][2] = {{8U, 4U}, {4U, 2U}};
+        static const uint32_t fp_s[2] = {64U, 256U};
+        uint32_t fp_med[2][2];
+        for (uint32_t c = 0U; c < 2U; ++c)
+        {
+            for (uint32_t p = 0U; p < 2U; ++p)
+            {
+                if (!run_cal_point(idx++, RT_OP_FP32_BIQUAD, c, 0U,
+                                   fp_jobs[c][p], fp_s[p], 0U, &fp_med[c][p]))
+                {
+                    return false;
+                }
+            }
+            fit_2pt_model(&fp32_model[c],
+                          fp_med[c][0] / fp_jobs[c][0], fp_s[0],
+                          fp_med[c][1] / fp_jobs[c][1], fp_s[1]);
+        }
+    }
+
+    /* Profile Insertion Sort (Records 36-37): 2 cores x 64 random samples = 2 records */
+    {
+        static const uint32_t s_jobs[2] = {8U, 4U};
+        uint32_t s_med[2];
+        for (uint32_t c = 0U; c < 2U; ++c)
+        {
+            if (!run_cal_point(idx++, RT_OP_SORT, c, 0U, s_jobs[c], 64U, 0U, &s_med[c]))
+            {
+                return false;
+            }
+            const uint32_t per_job = s_med[c] / s_jobs[c];
+            sort_model[c].fixed = 1U;
+            sort_model[c].per_sample_x1024 = 0U;
+            const uint32_t coeff = (uint32_t)(((uint64_t)per_job * 1024ULL) / (64ULL * 64ULL));
+            sort_model[c].per_mac_x1024 = (coeff > 0U) ? coeff : 1U;
+        }
+    }
+
     return idx == RB_CAL_RECORDS;
 }
 
@@ -1145,6 +1299,84 @@ static bool prepare_workload(uint32_t wid)
         expected_reduce[0] = total_ones;
         rt_shared.job_count = 21U;
     }
+    else if (wid == 14U)
+    {
+        /* fp32_biquad_16x64: 16 x FP32 biquad(64) comparing M4 FPU vs M0+ soft-float */
+        for (uint32_t j = 0U; j < 16U; ++j)
+        {
+            fill_fp32_job(j, 64U, j * 64U, j * 65U, RT_CORE_ANY, &seed);
+        }
+        rt_shared.job_count = 16U;
+    }
+    else if (wid == 15U)
+    {
+        /* mixed_fp32_12_thresh_12: 12 FP32(64) + 12 Threshold(64), all RT_CORE_ANY */
+        for (uint32_t j = 0U; j < 12U; ++j)
+        {
+            fill_fp32_job(j, 64U, j * 64U, j * 65U, RT_CORE_ANY, &seed);
+        }
+        for (uint32_t j = 0U; j < 12U; ++j)
+        {
+            fill_thresh_job(12U + j, 64U, 780U + j * 64U, j * 65U,
+                            0, RT_CORE_ANY, true, &seed);
+        }
+        rt_shared.job_count = 24U;
+    }
+    else if (wid == 16U)
+    {
+        /* sort_data_dep_24x64: 24 x Sort(64) across 3 input regimes (average-case cost est.) */
+        static const uint8_t regimes[24] = {
+            0U, 0U, 1U, 2U, 0U, 0U, 1U, 2U,
+            2U, 2U, 1U, 0U, 0U, 0U, 1U, 0U,
+            0U, 2U, 2U, 1U, 0U, 0U, 1U, 0U
+        };
+        for (uint32_t j = 0U; j < 24U; ++j)
+        {
+            fill_sort_job(j, 64U, j * 64U, j * 65U, regimes[j], RT_CORE_ANY, &seed);
+        }
+        rt_shared.job_count = 24U;
+    }
+    else if (wid == 17U)
+    {
+        /* fir_halo_stream_16x128: continuous 2048-sample signal across 16 overlap-save chunks */
+        if (!add_fir_plan(0U, 32U, &seed))
+        {
+            return false;
+        }
+        const fir_plan_t *plan = &rt_shared.plans[0];
+        for (uint32_t n = 0U; n < 2048U; ++n)
+        {
+            rt_shared.fir_in[n] =
+                (int16_t)((int32_t)(rng_next(&seed) & 65535U) - 32768);
+        }
+        for (uint32_t c = 0U; c < 16U; ++c)
+        {
+            const uint32_t in_off = c * 128U;
+            const uint32_t out_off = c * 129U;
+            const uint32_t hist = (c == 0U) ? 0U : 31U;
+            rt_job_t *job = &rt_shared.jobs[c];
+            job->op = RT_OP_FIR;
+            job->samples = 128U;
+            job->input_offset = (uint16_t)in_off;
+            job->output_offset = (uint16_t)out_off;
+            job->aux = 0U;
+            job->param = (int32_t)hist;
+            job->eligible_mask = RT_CORE_ANY;
+            job->est_ticks[0] = predict_ticks(&fir_model[0], 128U, 32U);
+            job->est_ticks[1] = predict_ticks(&fir_model[1], 128U, 32U);
+            for (uint32_t n = 0U; n < 128U; ++n)
+            {
+                const uint32_t g = in_off + n;
+                int64_t acc = 0;
+                for (uint32_t k = 0U; k < 32U && k <= g; ++k)
+                {
+                    acc += (int64_t)rt_shared.fir_in[g - k] * plan->coefficients[k];
+                }
+                expected_mid[out_off + n] = (int32_t)acc;
+            }
+        }
+        rt_shared.job_count = 16U;
+    }
     else
     {
         return false;
@@ -1332,6 +1564,59 @@ static bool run_prechecks(void)
         }
     }
     ++rbench_prechecks;
+
+    /* 5: Cross-core IEEE-754 FP32 parity (M4 FPU vs M0+ soft-float),
+     * data-dependent Sort regimes, and continuous overlap-save Halo FIR. */
+    clear_descriptor_area();
+    fill_fp32_job(0U, 64U, 0U, 0U, RT_CORE_ANY, &seed);
+    rt_shared.job_count = 1U;
+    if (!execute_batch(RT_POLICY_M4_ONLY, 1U, 1U, 1U, 1U, 0U) || !verify_batch() ||
+        !execute_batch(RT_POLICY_M0_ONLY, 1U, 1U, 1U, 1U, 0U) || !verify_batch())
+    {
+        return false;
+    }
+    clear_descriptor_area();
+    for (uint32_t r = 0U; r < 3U; ++r)
+    {
+        fill_sort_job(r, 64U, r * 64U, r * 65U, r, RT_CORE_ANY, &seed);
+    }
+    if (!add_fir_plan(0U, 32U, &seed))
+    {
+        return false;
+    }
+    const fir_plan_t *p5 = &rt_shared.plans[0];
+    for (uint32_t n = 0U; n < 128U; ++n)
+    {
+        rt_shared.fir_in[256U + n] =
+            (int16_t)((int32_t)(rng_next(&seed) & 65535U) - 32768);
+    }
+    for (uint32_t c = 0U; c < 2U; ++c)
+    {
+        rt_job_t *j = &rt_shared.jobs[3U + c];
+        j->op = RT_OP_FIR;
+        j->samples = 64U;
+        j->input_offset = (uint16_t)(256U + c * 64U);
+        j->output_offset = (uint16_t)(195U + c * 65U);
+        j->aux = 0U;
+        j->param = (c == 0U) ? 0 : 31;
+        j->eligible_mask = RT_CORE_ANY;
+        for (uint32_t n = 0U; n < 64U; ++n)
+        {
+            const uint32_t g = c * 64U + n;
+            int64_t acc = 0;
+            for (uint32_t k = 0U; k < 32U && k <= g; ++k)
+            {
+                acc += (int64_t)rt_shared.fir_in[256U + g - k] * p5->coefficients[k];
+            }
+            expected_mid[j->output_offset + n] = (int32_t)acc;
+        }
+    }
+    rt_shared.job_count = 5U;
+    if (!execute_batch(RT_POLICY_STEAL, 1U, 1U, 1U, 1U, 0U) || !verify_batch())
+    {
+        return false;
+    }
+    ++rbench_prechecks;
     return true;
 }
 
@@ -1365,12 +1650,14 @@ static bool measure_all(void)
             rbench_error = 40U;
             return false;
         }
-        uint32_t nf = 0U, nt = 0U, nr = 0U;
+        uint32_t nf = 0U, nt = 0U, nr = 0U, nfp = 0U, ns = 0U;
         for (uint32_t j = 0U; j < rt_shared.job_count; ++j)
         {
             if (rt_shared.jobs[j].op == RT_OP_FIR) ++nf;
             else if (rt_shared.jobs[j].op == RT_OP_THRESHOLD) ++nt;
             else if (rt_shared.jobs[j].op == RT_OP_REDUCE) ++nr;
+            else if (rt_shared.jobs[j].op == RT_OP_FP32_BIQUAD) ++nfp;
+            else if (rt_shared.jobs[j].op == RT_OP_SORT) ++ns;
         }
 
         for (uint32_t p_idx = 0U; p_idx < RB_POLICIES; ++p_idx)
@@ -1388,6 +1675,8 @@ static bool measure_all(void)
             res->fir_jobs = nf;
             res->thresh_jobs = nt;
             res->reduce_jobs = nr;
+            res->fp32_jobs = nfp;
+            res->sort_jobs = ns;
             res->has_deps = rt_shared.has_deps;
             res->trials = RB_TRIALS;
             res->verified = 0U;

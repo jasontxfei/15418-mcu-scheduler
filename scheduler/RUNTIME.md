@@ -1,140 +1,104 @@
 # Heterogeneous Multi-Operation MCU Runtime & Policy Evaluation
 
-This document describes the unified PSoC 6 dual-core task runtime (`APP_MODE=runtime`) and compares six execution policies—including an XLA-inspired **Ahead-of-Time (AOT) contention-aware static schedule compiler (`static_aot`)**—across 14 single- and multi-operation workloads, capability constraints, prediction-error stress tests, and `FIR -> Threshold -> Reduce` DAG pipelines at both **150/75 MHz** and **100/100 MHz**.
+This document describes the unified PSoC 6 dual-core task runtime (`APP_MODE=runtime`) and compares six execution policies—including an XLA-inspired **Ahead-of-Time (AOT) contention-aware static schedule compiler (`static_aot`)**—across 18 single- and multi-operation workloads, capability constraints, prediction-error stress tests, hardware FP32 vs. soft-float, organic data-dependent sorting, continuous overlap-save halo FIR, and `FIR -> Threshold -> Reduce` DAG pipelines at both **150/75 MHz** and **100/100 MHz**.
 
 ## 1. Operations, Per-Core Cost Calibration, and Bus Contention
 
-In addition to exact integer `FIR` (`shared/fir.{h,c}`), `shared/ops.{h,c}` adds two deterministic integer operations:
+In addition to exact integer `FIR` + continuous overlap-save halo (`shared/fir.{h,c}`), `shared/ops.{h,c}` implements:
 - **Threshold (`RT_OP_THRESHOLD`)**: `output[n] = (input[n] >= threshold) ? 1U : 0U` from `int32_t` to `uint8_t` (`threshold_scalar` and 4×-unrolled ARMv6-M-safe `threshold_fast`).
-- **Reduce (`RT_OP_REDUCE`)**: `mask_reduce_count` counts non-zero mask bytes across either a contiguous `mask_buf` slice or all predecessor Threshold outputs (`pred_edges[]`) without breaking per-job 1-byte guard checks.
+- **Reduce (`RT_OP_REDUCE`)**: `mask_reduce_count` counts non-zero mask bytes across a contiguous `mask_buf` slice or all predecessor Threshold outputs (`pred_edges[]`) without breaking per-job 1-byte guard checks.
+- **FP32 Biquad (`RT_OP_FP32_BIQUAD`)**: 2nd-order Butterworth low-pass IIR filter compiled with `-ffp-contract=off` so Cortex-M4 hardware FPv4-SP-D16 and Cortex-M0+ libgcc soft-float produce identical IEEE-754 bit patterns.
+- **Insertion Sort (`RT_OP_SORT`)**: `sort_i16_to_i32` exercises organic *O(N)*–*O(N²)* data-dependent control flow across nearly-sorted, random, and reverse-sorted chunks.
 
-Before running the workload matrix, M4 runs on-board calibration (3 warmups + 31 verified trials per point, Arm GCC 14.2.1 `-O2`) to select the fastest verified kernel per core (`fir_kernels = [1, 1]`, `thresh_kernels = [1, 1]`), measure NOOP IPC wake (`RT_OP_NOOP` on M0+), per-job claim/lock cost (16 M4-only `GREEDY` NOOPs), per-operation times, and **direct shared-SRAM bus contention**:
+Before running the workload matrix, M4 runs on-board calibration (3 warmups + 31 verified trials per point, Arm GCC 14.2.1 `-O2 -ffp-contract=off`, 38 calibration records) plus direct shared-SRAM bus contention measurements:
 
 | Operation / Metric | 150/75 M4 (µs) | 150/75 M0+ (µs) | 150/75 M0+/M4 | 100/100 M4 (µs) | 100/100 M0+ (µs) | 100/100 M0+/M4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| NOOP IPC wake (`wake_us`) | — | 7.99 | — | — | 7.41 | — |
-| Per-claim lock/bookkeeping (`claim_us`) | 3.35 | — | — | 4.48 | — | — |
-| FIR (64 samples, 8 taps) | 13.77 | 78.61 | 5.71× | 20.65 | 59.17 | 2.87× |
-| FIR (64 samples, 32 taps) | 49.41 | 241.25 | 4.88× | 74.11 | 180.14 | 2.43× |
-| FIR (256 samples, 8 taps) | 50.57 | 294.29 | 5.82× | 75.85 | 220.69 | 2.91× |
-| FIR (256 samples, 32 taps) | 166.85 | 966.37 | 5.79× | 250.27 | 724.70 | 2.90× |
-| Threshold (64 samples) | 4.28 | 13.96 | 3.27× | 6.40 | 11.11 | 1.73× |
-| Threshold (256 samples) | 15.56 | 39.84 | 2.56× | 23.32 | 30.79 | 1.32× |
-| Reduce (64 bytes) | 2.92 | 10.70 | 3.66× | 4.37 | 8.50 | 1.95× |
-| Reduce (512 bytes) | 20.18 | 54.35 | 2.69× | 30.24 | 41.23 | 1.36× |
-| **Contended M4 FIR(64, 32t) while M0+ runs FIR** | **54.88** | — | **+11.0%** | **83.80** | — | **+13.0%** |
-| **Contended M4 FIR(64, 32t) while M0+ runs Threshold** | **57.07** | — | **+15.4%** | **83.23** | — | **+12.3%** |
+| NOOP IPC wake (`wake_us`) | — | 8.00 | — | — | 7.40 | — |
+| Per-claim lock/bookkeeping (`claim_us`) | 3.41 | — | — | 4.55 | — | — |
+| FIR (64 samples, 8 taps) | 13.87 | 78.87 | 5.69× | 20.79 | 59.43 | 2.86× |
+| FIR (64 samples, 32 taps) | 49.51 | 241.49 | 4.88× | 74.25 | 180.50 | 2.43× |
+| FIR (256 samples, 8 taps) | 50.67 | 294.55 | 5.81× | 75.99 | 220.83 | 2.91× |
+| FIR (256 samples, 32 taps) | 166.95 | 966.61 | 5.79× | 250.41 | 725.06 | 2.90× |
+| Threshold (64 samples) | 4.29 | 14.06 | 3.28× | 6.42 | 11.24 | 1.75× |
+| Threshold (256 samples) | 15.57 | 39.95 | 2.57× | 23.34 | 30.92 | 1.32× |
+| Reduce (64 bytes) | 2.93 | 10.70 | 3.65× | 4.39 | 8.48 | 1.93× |
+| Reduce (512 bytes) | 20.19 | 54.65 | 2.71× | 30.25 | 41.18 | 1.36× |
+| **FP32 Biquad (64 samples)** | **11.05** | **1226.33** | **111.0×** | **16.56** | **932.36** | **56.3×** |
+| **FP32 Biquad (256 samples)** | **43.09** | **4905.40** | **113.8×** | **64.62** | **3728.31** | **57.7×** |
+| **Insertion Sort (64 random)** | **82.11** | **184.28** | **2.24×** | **123.16** | **136.60** | **1.11×** |
+| **Contended M4 FIR(64, 32t) while M0+ runs FIR** | **54.95** | — | **+10.9%** | **83.85** | — | **+12.9%** |
+| **Contended M4 FIR(64, 32t) while M0+ runs Threshold** | **57.18** | — | **+15.4%** | **83.35** | — | **+12.2%** |
 
-**Key takeaway:** On DSP-accelerated `FIR`, M4 (`SMLADX`) is **2.4–2.9×** faster at equal 100 MHz clocks and **4.9–5.8×** faster at 150/75 MHz. On memory/comparison-bound `Threshold` and `Reduce`, the gap narrows to **1.32–1.36×** at 100/100 MHz (**2.56–2.69×** at 150/75 MHz). Simultaneously, concurrent M0+ SRAM accesses slow down M4 `FIR` execution by **11.0–15.4%** (higher when M0+ executes memory-intensive `Threshold` byte writes at 150/75 MHz).
+## 2. Memory Accounting (`rt_shared_t` & Firmware Binaries)
 
-## 2. Policies and Bounded Runtime Architecture
+`rt_shared` (`15,856` B, unchanged across all extensions) sits at `0x08043800` inside `.runtime_shared` (16 KiB limit):
+- Data pools & FIR plans: `14,080` B (`fir_in[2048]`, `mid_buf[2080]`, `mask_buf[1056]`, `reduce_out[16]`, `plans[8]`)
+- Job descriptors (`jobs[32]`): `1,152` B (`36` B/job)
+- Queues, DAG edges, `live_refs`, control & guards: `624` B
+- Compiled code sizes (`-O2 -ffp-contract=off`): M0+ `.text = 23,108 B <= 32 KiB`, M4 `.text = 30,888 B`, `aot_schedules.h = 2,448 B`.
 
-All six policies share the bounded `rt_shared_t` structure in `shared/runtime.{h,c}`:
-- **`m4_only` (`RT_POLICY_M4_ONLY`)**: Direct topological M4 loop with zero locks, zero IPC wake, and zero per-job state updates inside the timer (strongest sequential reference).
-- **`greedy` (`RT_POLICY_GREEDY`)**: First-available worker claims lowest-index eligible bit in `ready_mask` under IPC lock channel 9.
-- **`static` (`RT_POLICY_STATIC`)**: Profiled weighted static assignment computed on M4 inside batch timing (additive model, `~19–65 µs` planning cost). Executes per-core lists with **zero claim locks** on independent batches.
-- **`steal` (`RT_POLICY_STEAL`)**: Bounded per-core deques (`queue_items[2][32]`), seeded 50/50 across M0+-eligible ready jobs without a cost model. Workers pop from the front of their own deque and steal eligible jobs from the back of the peer deque under IPC lock channel 9.
-- **`cost_aware` (`RT_POLICY_COST_AWARE`)**: Precomputes 32-bit M0+/M4 speed ratios on M4, runs an O(n) skip-offload gate + two-cursor simulation to drop into a zero-lock M4 fast-path when offloading cannot beat solo M4, and otherwise routes high-ratio (FIR / critical-path) jobs to M4 and low-ratio (Threshold) jobs to M0+ with a live M4-remaining straggler guard.
-- **`static_aot` (`RT_POLICY_STATIC_AOT`)**: Ahead-of-time compiled static schedules (`shared/aot_schedules.h`, generated by `tools/aot_compile.py`). Uses exact enumeration over grouped job types (independent batches) and discrete-event DAG simulation (`wid 12–13`) parameterized with the directly measured `contend_fir` and `contend_thr` bus-slowdown factors. Achieves **`0 µs` runtime planning** and **zero claim locks** on independent batches.
+## 3. Hardware Results (31 Timed Trials + Traces)
 
-DAG edges track `remaining_deps` for readiness and `live_refs` per producer buffer; every completed batch asserts `live_refs[j] == 0` and `remaining_deps == 0`.
+Every run executes 6 prechecks, 38 calibration records, `18 × 6 × 31` timed batches, and `18 × 5` traced batches — **5,074 verified batches and 84,197 verified jobs** per clock sweep, with zero errors (`rbench_error == 0`, `rworker_error == 0`) and verified causal ordering (`pred.end_tick <= succ.start_tick`) on all DAG traces.
 
-## 3. Memory Accounting (`rt_shared_t`)
-
-`rt_shared` is placed at `0x08043800` in `.runtime_shared` (16 KiB limit, unmodified linker scripts):
-
-| Component | Bytes | Notes |
-| --- | ---: | --- |
-| `fir_in[2048]`, `mid_buf[2080]`, `mask_buf[1056]`, `reduce_out[16]`, `plans[8]` | 14,080 | Application sample/output pools, poison guards, and reusable FIR plans |
-| `jobs[32]` (`36` bytes/job) | 1,152 | Bounded job descriptors, estimates, states, and trace ticks |
-| Control, `edges[64]`, `pred_edges[64]`, `live_refs`, `queue_items[2][32]`, ranks | 624 | Pure scheduler/queue/DAG state (`1,776` B combined with descriptors) |
-| **Total `rt_shared_t`** | **15,856** | **Fits inside 16,384 B (`0x4000`) `.runtime_shared`** |
-
-Compiled `aot_plans_150[14]` + `aot_plans_100[14]` tables (`rt_aot_plan_t`, 68 bytes/workload) occupy `1,904` bytes in M4 `.rodata` flash; benchmark verification references and trial arrays reside in M4 private `.bss`, separate from runtime memory.
-
-## 4. Hardware Results (31 Timed Trials + Traces)
-
-Every run executes 5 prechecks, 32 calibration records, `14 × 6 × 31` timed batches, and `14 × 5` traced batches — **4,031 verified batches and 66,450 verified jobs** per clock sweep, with zero errors (`rbench_error == 0`, `rworker_error == 0`) and verified causal ordering (`pred.end_tick <= succ.start_tick`) on all DAG traces.
-
-### 4.1 Strongest Sequential Reference: 150 MHz M4-only vs 150/75 MHz Policies (µs, median of 31 trials)
+### 3.1 Strongest Sequential Reference: 150 MHz M4-only vs 150/75 MHz Policies (µs, median of 31 trials)
 
 | Workload | Jobs | M4-only (µs) | Greedy (µs / ×) | Static (µs / ×) | Steal (µs / ×) | Cost-Aware (µs / ×) | AOT Static (µs / ×) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fir_32x64_t8` | 32 | **439.95** | 536.97 (0.82×) | 488.64 (0.90×) | 534.68 (0.82×) | 517.52 (0.85×) | 443.19 (0.99×) |
-| `fir_32x64_t32` | 32 | 1580.43 | 1568.60 (1.01×) | 1541.28 (1.03×) | 1569.17 (1.01×) | 1583.99 (1.00×) | **1474.83 (1.07×)** |
-| `fir_4x512_t16` | 4 | **692.77** | 1077.20 (0.64×) | 711.37 (0.97×) | 1079.47 (0.64×) | 700.85 (0.99×) | 699.83 (0.99×) |
-| `fir_2x1024_t16` | 2 | **686.36** | 2093.51 (0.33×) | 700.77 (0.98×) | 2095.77 (0.33×) | 691.73 (0.99×) | 691.01 (0.99×) |
-| `fir_32x1_t8` | 32 | **21.83** | 141.01 (0.15×) | 94.71 (0.23×) | 115.93 (0.19×) | 67.56 (0.32×) | 57.76 (0.38×) |
-| `thresh_16x64` | 16 | **67.31** | 98.12 (0.69×) | 99.37 (0.68×) | 98.47 (0.68×) | 106.25 (0.63×) | 76.87 (0.88×) |
-| `thresh_4x256` | 4 | 62.21 | 61.16 (1.02×) | 68.91 (0.90×) | 64.61 (0.96×) | 68.19 (0.91×) | **57.95 (1.07×)** |
-| `fir_mixed_32_t32` | 32 | 1409.29 | 1324.61 (1.06×) | 1395.39 (1.01×) | 1392.79 (1.01×) | 1401.61 (1.01×) | **1317.11 (1.07×)** |
-| `mixed_fir16_thresh16` | 32 | 857.52 | 869.00 (0.99×) | 844.35 (1.02×) | 812.49 (1.06×) | 890.00 (0.96×) | **800.12 (1.07×)** |
-| `mixed_fir4_thresh8_coarse` | 12 | 731.48 | 1014.33 (0.72×) | 719.41 (1.02×) | 1212.27 (0.60×) | 729.09 (1.00×) | **700.27 (1.04×)** |
-| `mixed_m4only_cap` | 16 | 772.36 | 758.68 (1.02×) | 766.36 (1.01×) | 762.81 (1.01×) | 783.84 (0.99×) | **745.08 (1.04×)** |
-| `mixed_mispredicted` | 24 | 499.61 | 529.23 (0.94×) | 522.09 (0.96×) | 542.21 (0.92×) | 546.40 (0.91×) | **467.96 (1.07×)** |
-| `dag_12ch_fir_thresh` | 24 | **344.12** | 419.87 (0.82×) | 397.73 (0.87×) | 468.20 (0.73×) | 457.99 (0.75×) | 350.85 (0.98×) |
-| `dag_10ch_fir_thresh_reduce` | 21 | 563.40 | 654.20 (0.86×) | 594.56 (0.95×) | 592.27 (0.95×) | 667.12 (0.84×) | **553.81 (1.02×)** |
+| `fir_32x64_t8` | 32 | **442.77** | 538.99 (0.82×) | 490.24 (0.90×) | 538.65 (0.82×) | 519.52 (0.85×) | 445.39 (0.99×) |
+| `fir_32x64_t32` | 32 | 1583.25 | 1570.61 (1.01×) | 1543.35 (1.03×) | 1568.53 (1.01×) | 1585.72 (1.00×) | **1476.51 (1.07×)** |
+| `fir_4x512_t16` | 4 | **692.80** | 1077.23 (0.64×) | 712.64 (0.97×) | 1078.96 (0.64×) | 701.31 (0.99×) | 700.39 (0.99×) |
+| `fir_2x1024_t16` | 2 | **686.19** | 2093.57 (0.33×) | 701.92 (0.98×) | 2094.87 (0.33×) | 692.07 (0.99×) | 691.45 (0.99×) |
+| `fir_32x1_t8` | 32 | **24.85** | 141.93 (0.18×) | 96.73 (0.26×) | 118.51 (0.21×) | 69.80 (0.36×) | 59.43 (0.42×) |
+| `thresh_16x64` | 16 | **67.71** | 98.33 (0.69×) | 98.84 (0.69×) | 98.09 (0.69×) | 105.55 (0.64×) | 76.00 (0.89×) |
+| `thresh_4x256` | 4 | 62.29 | 60.95 (1.02×) | 68.56 (0.91×) | 62.84 (0.99×) | 68.32 (0.91×) | **57.20 (1.09×)** |
+| `fir_mixed_32_t32` | 32 | 1412.16 | 1326.76 (1.06×) | 1397.53 (1.01×) | 1393.67 (1.01×) | 1405.87 (1.00×) | **1280.44 (1.10×)** |
+| `mixed_fir16_thresh16` | 32 | 859.17 | 870.20 (0.99×) | 845.51 (1.02×) | 811.65 (1.06×) | 891.28 (0.96×) | **800.63 (1.07×)** |
+| `mixed_fir4_thresh8_coarse` | 12 | 731.72 | 1014.13 (0.72×) | 719.80 (1.02×) | 1213.08 (0.60×) | 730.15 (1.00×) | **700.59 (1.04×)** |
+| `mixed_m4only_cap` | 16 | 773.00 | 759.57 (1.02×) | 767.43 (1.01×) | 761.93 (1.01×) | 784.56 (0.99×) | **745.60 (1.04×)** |
+| `mixed_mispredicted` | 24 | 501.05 | 529.60 (0.95×) | 523.32 (0.96×) | 495.88 (1.01×) | 546.83 (0.92×) | **468.63 (1.07×)** |
+| `dag_12ch_fir_thresh` | 24 | **345.27** | 422.32 (0.82×) | 396.13 (0.87×) | 467.32 (0.74×) | 458.97 (0.75×) | 349.07 (0.99×) |
+| `dag_10ch_fir_thresh_reduce` | 21 | 564.36 | 646.01 (0.87×) | 595.32 (0.95×) | 594.28 (0.95×) | 667.49 (0.85×) | **554.45 (1.02×)** |
+| `fp32_biquad_16x64` | 16 | **176.43** | 1245.47 (0.14×) | 219.03 (0.81×) | 1247.32 (0.14×) | 198.79 (0.89×) | 195.87 (0.90×) |
+| `mixed_fp32_12_thresh_12` | 24 | 182.95 | 1243.60 (0.15×) | 200.92 (0.91×) | 211.03 (0.87×) | 238.77 (0.77×) | **165.51 (1.11×)** |
+| `sort_data_dep_24x64` | 24 | 1383.32 | **1063.41 (1.30×)** | 1078.13 (1.28×) | 1179.19 (1.17×) | 1211.96 (1.14×) | 1128.23 (1.23×) |
+| `fir_halo_stream_16x128` | 16 | 1327.33 | 1558.03 (0.85×) | 1298.01 (1.02×) | 1559.89 (0.85×) | 1326.04 (1.00×) | **1266.72 (1.05×)** |
 
-### 4.2 Fixed-Clock Comparison: 100 MHz M4-only vs 100/100 MHz Policies (µs, median of 31 trials)
-
-Speedups in parentheses below are **fixed-clock** (`M4_only_100 / parallel_100`); none of the 100/100 MHz parallel runs beat the **strongest sequential reference** (`M4_only_150`). Both comparisons are preserved in [benchmarks/runtime-summary.csv](benchmarks/runtime-summary.csv).
+### 3.2 Fixed-Clock Comparison: 100 MHz M4-only vs 100/100 MHz Policies (µs, median of 31 trials)
 
 | Workload | M4-only 100 (µs) | Greedy 100/100 | Static 100/100 | Steal 100/100 | Cost-Aware 100/100 | AOT Static 100/100 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `fir_32x64_t8` | 659.79 | 668.74 (0.99×) | 651.70 (1.01×) | 668.03 (0.99×) | 719.61 (0.92×) | **596.46 (1.11×)** |
-| `fir_32x64_t32` | 2370.51 | **1934.66 (1.23×)** | 2031.38 (1.17×) | 1936.27 (1.22×) | 2000.97 (1.18×) | 1976.40 (1.20×) |
-| `fir_4x512_t16` | 1039.03 | 881.59 (1.18×) | 893.33 (1.16×) | 886.21 (1.17×) | 891.57 (1.17×) | **875.62 (1.19×)** |
-| `fir_2x1024_t16` | **1029.41** | 1585.15 (0.65×) | 1050.69 (0.98×) | 1588.72 (0.65×) | 1037.11 (0.99×) | 1036.17 (0.99×) |
-| `fir_32x1_t8` | **32.64** | 144.36 (0.23×) | 134.08 (0.24×) | 133.56 (0.24×) | 149.13 (0.22×) | 76.71 (0.43×) |
-| `thresh_16x64` | 100.91 | 115.17 (0.88×) | 133.13 (0.76×) | 118.69 (0.85×) | 158.62 (0.64×) | **92.90 (1.09×)** |
-| `thresh_4x256` | 93.26 | 72.66 (1.28×) | 84.59 (1.10×) | 76.32 (1.22×) | 82.75 (1.13×) | **66.08 (1.41×)** |
-| `fir_mixed_32_t32` | 2113.82 | 1751.15 (1.21×) | 1872.05 (1.13×) | 1740.58 (1.21×) | 1788.16 (1.18×) | **1687.83 (1.25×)** |
-| `mixed_fir16_thresh16` | 1286.15 | 1086.94 (1.18×) | 1129.41 (1.14×) | 1056.39 (1.22×) | 1122.22 (1.15×) | **1048.02 (1.23×)** |
-| `mixed_fir4_thresh8_coarse` | 1097.09 | 894.73 (1.23×) | 934.47 (1.17×) | 930.88 (1.18×) | 955.87 (1.15×) | **882.10 (1.24×)** |
-| `mixed_m4only_cap` | 1158.41 | 1121.18 (1.03×) | 1133.68 (1.02×) | 1130.78 (1.02×) | 1157.40 (1.00×) | **1102.12 (1.05×)** |
-| `mixed_mispredicted` | 749.29 | **646.19 (1.16×)** | 692.70 (1.08×) | 648.18 (1.16×) | 766.14 (0.98×) | 803.24 (0.93×) |
-| `dag_12ch_fir_thresh` | 516.04 | 513.75 (1.00×) | 547.88 (0.94×) | 585.84 (0.88×) | 615.08 (0.84×) | **468.83 (1.10×)** |
-| `dag_10ch_fir_thresh_reduce` | 844.96 | 765.07 (1.10×) | 813.95 (1.04×) | 871.14 (0.97×) | 891.88 (0.95×) | **752.40 (1.12×)** |
+| `fir_32x64_t8` | 664.11 | 670.99 (0.99×) | 654.55 (1.01×) | 669.17 (0.99×) | 722.29 (0.92×) | **598.83 (1.11×)** |
+| `fir_32x64_t32` | 2374.83 | **1936.03 (1.23×)** | 2034.42 (1.17×) | 1938.35 (1.23×) | 2003.33 (1.19×) | 1979.01 (1.20×) |
+| `fir_4x512_t16` | 1039.15 | 882.46 (1.18×) | 893.74 (1.16×) | 884.45 (1.17×) | 892.82 (1.16×) | **875.78 (1.19×)** |
+| `fir_2x1024_t16` | **1029.23** | 1585.89 (0.65×) | 1052.10 (0.98×) | 1587.31 (0.65×) | 1037.55 (0.99×) | 1036.75 (0.99×) |
+| `fir_32x1_t8` | **37.23** | 146.74 (0.25×) | 136.68 (0.27×) | 136.23 (0.27×) | 151.83 (0.25×) | 79.24 (0.47×) |
+| `thresh_16x64` | 101.51 | 115.93 (0.88×) | 132.76 (0.76×) | 116.57 (0.87×) | 157.72 (0.64×) | **98.56 (1.03×)** |
+| `thresh_4x256` | 93.38 | 72.57 (1.29×) | 84.71 (1.10×) | 74.54 (1.25×) | 81.90 (1.14×) | **66.66 (1.40×)** |
+| `fir_mixed_32_t32` | 2118.19 | 1729.08 (1.23×) | 1863.86 (1.14×) | 1740.30 (1.22×) | 1788.73 (1.18×) | **1690.22 (1.25×)** |
+| `mixed_fir16_thresh16` | 1288.71 | 1088.58 (1.18×) | 1130.17 (1.14×) | 1055.89 (1.22×) | 1119.69 (1.15×) | **1048.85 (1.23×)** |
+| `mixed_fir4_thresh8_coarse` | 1097.53 | 894.93 (1.23×) | 934.53 (1.17×) | 930.32 (1.18×) | 956.82 (1.15×) | **882.56 (1.24×)** |
+| `mixed_m4only_cap` | 1159.45 | 1122.26 (1.03×) | 1135.10 (1.02×) | 1130.21 (1.03×) | 1158.47 (1.00×) | **1103.09 (1.05×)** |
+| `mixed_mispredicted` | 751.53 | **647.27 (1.16×)** | 693.87 (1.08×) | 649.61 (1.16×) | 767.81 (0.98×) | 805.19 (0.93×) |
+| `dag_12ch_fir_thresh` | 517.84 | 515.33 (1.00×) | 547.36 (0.95×) | 585.01 (0.89×) | 617.62 (0.84×) | **470.41 (1.10×)** |
+| `dag_10ch_fir_thresh_reduce` | 846.49 | 765.86 (1.11×) | 814.30 (1.04×) | 869.25 (0.97×) | 890.10 (0.95×) | **753.19 (1.12×)** |
+| `fp32_biquad_16x64` | **264.59** | 951.64 (0.28×) | 327.97 (0.81×) | 956.70 (0.28×) | 297.88 (0.89×) | 293.64 (0.90×) |
+| `mixed_fp32_12_thresh_12` | 274.36 | 952.72 (0.29×) | 276.27 (0.99×) | 1112.87 (0.25×) | 317.80 (0.86×) | **231.26 (1.19×)** |
+| `sort_data_dep_24x64` | 2074.93 | 1279.68 (1.62×) | 1286.07 (1.61×) | **1234.53 (1.68×)** | 1359.83 (1.53×) | 1453.67 (1.43×) |
+| `fir_halo_stream_16x128` | 1990.95 | 1942.46 (1.02×) | 1720.54 (1.16×) | 1946.63 (1.02×) | 1752.21 (1.14×) | **1676.39 (1.19×)** |
 
-### 4.3 Offline Exact Additive-Model Check for On-MCU Static (150/75 MHz)
+## 4. Offline Exact Check & Reproduction
 
-For the 12 independent workloads, offline exact enumeration on the Mac (`exact_additive_optimum` in `tools/measure_runtime.py`) matched On-MCU Static's additive-model makespan **1.0000×** on 10 of 12 cases, **1.0068×** on `fir_mixed_32_t32` (`1104.56 µs` vs `1097.08 µs`), and **1.0588×** on `mixed_mispredicted` (`401.23 µs` vs `378.96 µs` on the perturbed inputs).
-
-## 5. Interpretation: AOT Compilation, Bus Contention, and Dynamic Policies
-
-1. **AOT Compilation (`static_aot`) vs On-MCU `static`:** Removing `~19–65 µs` of runtime planning overhead and accounting for measured **11.0–15.4%** shared-SRAM bus contention makes `static_aot` the fastest parallel policy on **all 14 workloads at 150/75 MHz** and **11 of 14 workloads at 100/100 MHz**. At 150/75 MHz, `static_aot` beats M4-only on **8 of 14 workloads**, reaching **1.07×** on `fir_32x64_t32`, `thresh_4x256`, `fir_mixed_32_t32`, `mixed_fir16_thresh16`, and **1.02×** on `dag_10ch_fir_thresh_reduce` (`553.81 µs` vs `563.40 µs`); at 100/100 MHz it reaches **1.41×** on `thresh_4x256` and **1.10–1.12×** on both DAG pipelines.
-2. **Coarse straggler avoidance (`fir_4x512_t16`, `fir_2x1024_t16`, `mixed_fir4_thresh8_coarse`):** Blind work-first policies (`greedy` and `steal`) let M0+ claim a 1024-sample FIR job (~1,900 µs at 75 MHz) and slow down to **0.33×** (`2094 µs` vs `686 µs`). `static`, `cost_aware`, and `static_aot` keep those coarse FIRs on M4 (`691–701 µs`), and on `mixed_fir4_thresh8_coarse` `static_aot` offloads the 8 Threshold jobs to M0+ (`4 / 8`) for **1.04×** (`700.27 µs`) while `greedy` (`0.72×`) and `steal` (`0.60×`) lose.
-3. **When AOT Static Loses to Dynamic Work Stealing (`mixed_mispredicted`):** Because `mixed_mispredicted` scales *both* `est_m4` and `est_m0` by the same perturbation (`4×` or `1/4`), each job's M0+/M4 affinity ratio is preserved (`static_aot` still routes all 8 Threshold jobs to M0+). At 150/75 MHz, the perturbed split (`7 FIR32 + 7 FIR4` on M4 vs `1 FIR32 + 1 FIR4 + 8 Threshold` on M0+) happened to balance (`449 µs` M4 busy vs `398 µs` M0+ busy, **1.07×**). At 100/100 MHz, however, the `4×` underestimate tricked `static_aot` into offloading `3 FIR32 + 4 FIR4 + 8 Threshold` onto M0+ (`767 µs` M0+ busy vs `474 µs` M4 busy), slowing down to **0.93× (`803.24 µs`)** while dynamic `greedy` (`646.19 µs`) and `steal` (`648.18 µs`) adapted and hit **1.16×**.
-4. **Tiny-job extrapolation limit (`fir_32x1_t8`):** The linear FIR model (`fixed + per_sample * S + per_mac * S * T`) fitted at `S = 64, 256` extrapolated `S = 1` as `1.69 µs/job` (`54 µs` total at 150 MHz) instead of the actual `0.68 µs/job` (`21.83 µs`), causing `static_aot` to offload 5 jobs (`57.76 µs`) rather than skipping M0+ (`0.38×`). Even when skipping M0+, `cost_aware` (`67.56 µs`) still trails direct M4 due to per-job state and bounds checks in `runtime.c`.
-
-### 5.1 Theoretical Speedup Ceiling & Sanity Check
-
-With M0+/M4 speed ratio $R = T_{\text{M0+}} / T_{\text{M4}}$, measured M4 shared-SRAM contention slowdown $\alpha_4$ (`11.0–15.4%`), and M0+ slowdown $\alpha_0$ (~`4%`), the contention-adjusted heterogeneous throughput ceiling is:
-
-$$S_{\max} = \frac{1}{1 + \alpha_4} + \frac{1}{R(1 + \alpha_0)}$$
-
-| Workload & Clock | $R$ (M0+/M4) | Ideal Ceiling ($1 + 1/R$) | Contention Ceiling ($S_{\max}$) | Measured `static_aot` |
-| --- | ---: | ---: | ---: | ---: |
-| `fir_32x64_t32` (150/75 MHz) | 4.88× | 1.20× | **1.10×** | **1.07×** (~97% of ceiling) |
-| `fir_32x64_t8` (150/75 MHz) | 5.71× | 1.18× | **1.07×** | **0.99×** (dispatch eats margin) |
-| `thresh_4x256` (100/100 MHz) | 1.32× | 1.76× | **1.62×** | **1.41×** (with 7.41 µs wake) |
-| `fir_32x64_t32` (100/100 MHz) | 2.43× | 1.41× | **1.28×** | **1.20×** (`greedy`: **1.23×**) |
-
-This explains why 150/75 MHz speedups on DSP `FIR` peak near `1.07×`: M4's 2× clock advantage plus `SMLADX` instructions limit M0+ to ~17–20% of M4 throughput, and bus contention consumes ~11% of M4's speed during overlap.
-
-## 6. Reproduction
+`exact_additive_optimum()` matched On-MCU Static **1.0000×** on 14/16 independent workloads (`1.0073×` on `fir_mixed_32_t32`, `1.0584×` on `mixed_mispredicted`).
 
 From `scheduler/`:
 ```sh
-# Host unit tests (FIR, Threshold/Reduce, and dual-thread runtime logic)
-cc -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ishared shared/fir.c tests/test_fir.c -o /tmp/test-fir && /tmp/test-fir
-cc -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ishared shared/ops.c tests/test_ops.c -o /tmp/test-ops && /tmp/test-ops
-cc -DMCU_HOST_TEST -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ishared shared/fir.c shared/ops.c shared/runtime.c tests/test_runtime_logic.c -lpthread -o /tmp/test-rt && /tmp/test-rt
+cc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ishared shared/fir.c tests/test_fir.c -o /tmp/test-fir && /tmp/test-fir
+cc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Ishared shared/ops.c tests/test_ops.c -o /tmp/test-ops && /tmp/test-ops
+cc -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMCU_HOST_TEST -Ishared shared/fir.c shared/ops.c shared/runtime.c tests/test_runtime_logic.c -lpthread -o /tmp/test-rt && /tmp/test-rt
 
-# Recompile AOT schedule header from calibrated JSONs
 python3 tools/aot_compile.py
-
-# Live PSoC 6 hardware sweeps via KitProg3
 python3 tools/measure_runtime.py --clock-mhz 150 --output /tmp/runtime-150
 python3 tools/measure_runtime.py --clock-mhz 100 --output /tmp/runtime-100
 ```
