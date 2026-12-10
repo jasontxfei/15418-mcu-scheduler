@@ -28,15 +28,15 @@
   <p><a href="index.html">Project homepage</a> | <a href="final.pdf">PDF</a> | <a href="final.tex">LaTeX source</a> | <a href="https://github.com/jasontxfei/15418-mcu-scheduler">GitHub repository</a></p>
 
   <h2>1. Summary</h2>
-  <p>We built a bounded C task runtime for the PSoC&nbsp;6's Cortex-M4 and Cortex-M0+ cores, comparing six execution policies across 18 filtering, thresholding, reduction, and sorting workloads at 150/75&nbsp;MHz and 100/100&nbsp;MHz. The runtime uses 15,856&nbsp;B of shared memory; each clock sweep passed 5,074 verified batches and 84,197 task executions. Precomputed ahead-of-time (AOT) schedules performed best on most predictable workloads, reaching 1.11&times; on mixed floating-point filtering and thresholding at 150/75&nbsp;MHz. Dynamic greedy scheduling and work stealing handled variable-cost sorting better, reaching 1.30&times; at 150/75&nbsp;MHz and 1.68&times; at 100/100&nbsp;MHz, respectively. Speedups use the corresponding M4-only clock setting as the reference. Our deliverables are the runtime, host schedule planner, benchmark suite, and evaluation graphs and execution timelines for the poster.</p>
+  <p>We built a bounded C task runtime for the PSoC&nbsp;6's Cortex-M4 and Cortex-M0+ cores, comparing six execution policies across 18 filtering, thresholding, reduction, and sorting workloads at 150/75&nbsp;MHz and 100/100&nbsp;MHz. The runtime uses 15,856&nbsp;B of shared memory, and each clock sweep passed 5,074 verified batches and 84,197 task executions. Precomputed ahead-of-time (AOT) schedules performed best on most predictable workloads, reaching 1.11&times; on mixed floating-point filtering and thresholding at 150/75&nbsp;MHz. Dynamic greedy scheduling and work stealing handled variable-cost sorting better, reaching 1.30&times; at 150/75&nbsp;MHz and 1.68&times; at 100/100&nbsp;MHz, respectively. Speedups use the corresponding M4-only clock setting as the baseline. The main code deliverables from this project are the runtime, host schedule planner, and benchmark suite.</p>
 
   <h2>2. Background, Motivation, and Workloads</h2>
   <h3>2.1 Target Hardware and Typical Use Cases</h3>
-  <p>Our platform is the Infineon <code>CY8CPROTO-063-BLE</code> (PSoC&nbsp;6), a dual-core MCU commonly deployed in battery-powered Internet of Things (IoT) endpoints, wearables, Bluetooth Low Energy (BLE) sensor hubs, and always-on edge audio and Inertial Measurement Unit (IMU) processing:</p>
+  <p>Our platform is the Infineon <code>CY8CPROTO-063-BLE</code> (PSoC&nbsp;6), a dual-core MCU commonly deployed in battery-powered Internet of Things (IoT) endpoints, wearables, Bluetooth Low Energy (BLE) sensor hubs, and low-power edge peripheral processing:</p>
   <ul>
-    <li><strong>Cortex-M4 (Coordinator + Fast Worker):</strong> Main application core running up to 150&nbsp;MHz with a hardware Floating-Point Unit (FPU) and specialized DSP instructions, allocated 254&nbsp;KB of SRAM by our linker configuration (30.9&nbsp;KB compiled code).</li>
+    <li><strong>Cortex-M4 (Coordinator + Fast Worker):</strong> Main application core running up to 150&nbsp;MHz with a builtin hardware Floating-Point Unit (FPU) and specialized digital signal processing (DSP) instructions, allocated 254&nbsp;KB of SRAM by our linker configuration (30.9&nbsp;KB compiled code).</li>
     <li><strong>Cortex-M0+ (Companion Worker):</strong> Ultra-low-power controller capped at 100&nbsp;MHz, allocated 32&nbsp;KB of flash (23.1&nbsp;KB compiled code) and 16&nbsp;KB of SRAM by our linker configuration. It has no DSP extensions and no hardware FPU, so all floating-point arithmetic is emulated in software.</li>
-    <li><strong>Clock-Tree Constraints and Operating Points:</strong> Both cores derive their clocks by dividing a single 150&nbsp;MHz root oscillator by integer factors, while M0+ and the shared peripheral bus cannot exceed 100&nbsp;MHz. Setting M4 to 150&nbsp;MHz forces M0+ down to at most 150/2 = 75&nbsp;MHz (<strong>150/75&nbsp;MHz</strong>), whereas running M0+ at its maximum 100&nbsp;MHz limits M4 to <strong>100/100&nbsp;MHz</strong> (which isolates pure architectural differences at equal clock speeds). Intermediate root frequencies in 101&ndash;149&nbsp;MHz still force M0+ to divide by two and are strictly slower on both cores than 150/75&nbsp;MHz.</li>
+    <li><strong>Clock-Tree Constraints and Operating Points:</strong> Both cores derive their clocks by dividing a shared, configurable root clock by integer factors, while M0+ and the shared peripheral bus cannot exceed 100&nbsp;MHz. Setting M4 to 150&nbsp;MHz forces M0+ down to at most 150/2 = 75&nbsp;MHz (<strong>150/75&nbsp;MHz</strong>), whereas running M0+ at its maximum 100&nbsp;MHz limits M4 to <strong>100/100&nbsp;MHz</strong> (which isolates pure architectural differences at equal clock speeds). Intermediate root frequencies in 101&ndash;149&nbsp;MHz still force M0+ to divide by two and are strictly slower on both cores than 150/75&nbsp;MHz.</li>
     <li><strong>Shared Resources:</strong> Both cores access on-chip SRAM (where we reserve a 16&nbsp;KB shared runtime arena), hardware Inter-Processor Communication (IPC) channels for interrupts and spinlocks, and a shared 32-bit timer for synchronized timestamps.</li>
   </ul>
 
@@ -56,41 +56,11 @@
   <h3>2.4 Kernels and Benchmark Workloads</h3>
   <p>To test whether our schedulers generalize across realistic embedded workloads rather than tuning for a single filter, we implemented five distinct kernels covering different parallel structures and M0+/M4 hardware bottlenecks:</p>
   <ul>
-    <li><strong>Integer Finite Impulse Response (FIR) Filter &amp; Continuous Stream (&ldquo;Halo&rdquo;) Filter:</strong>
-      <ul>
-        <li><em>What it computes:</em> Smooths or filters 16-bit sensor or audio waveforms against fixed filter coefficients.</li>
-        <li><em>What is parallelizable:</em> Multiple independent channels or time windows execute simultaneously with no communication. To parallelize a single continuous signal stream, we split it into chunks padded with a few overlapping boundary (&ldquo;halo&rdquo;) samples so both cores process chunks independently with bit-exact seamless output.</li>
-        <li><em>Why chosen:</em> M4&rsquo;s specialized DSP instructions make FIR filtering 2.4&ndash;5.8&times; faster than on M0+, creating moderate asymmetry where smart load partitioning pays off.</li>
-      </ul>
-    </li>
-    <li><strong>Thresholding:</strong>
-      <ul>
-        <li><em>What it computes:</em> Compares filtered samples against a cutoff value to produce a binary event mask.</li>
-        <li><em>What is parallelizable:</em> Each channel or sample block is completely independent.</li>
-        <li><em>Why chosen:</em> Unlike compute-heavy FIR filtering, Thresholding is memory-bound, so M0+ runs nearly as fast as M4 (1.32&times; at equal clocks). This makes it ideal work to offload onto M0+.</li>
-      </ul>
-    </li>
-    <li><strong>Reduction:</strong>
-      <ul>
-        <li><em>What it computes:</em> Sums threshold event masks across channels into compact summary totals.</li>
-        <li><em>What is parallelizable:</em> Separate blocks reduce independently before combining, or form a final fan-in stage after per-channel filtering.</li>
-        <li><em>Why chosen:</em> Models short aggregation steps at the end of multi-stage sensor pipelines and exposes per-task synchronization overhead.</li>
-      </ul>
-    </li>
-    <li><strong>FP32 Biquad Filter:</strong>
-      <ul>
-        <li><em>What it computes:</em> A 32-bit floating-point recursive filter commonly used in audio equalizers and IMU tracking.</li>
-        <li><em>What is parallelizable:</em> Independent sensor channels or sample windows run concurrently across cores.</li>
-        <li><em>Why chosen:</em> Serves as our <strong>extreme asymmetry stress test</strong>. Because M0+ lacks floating-point hardware, it executes FP32 Biquad <strong>56&ndash;114&times; slower</strong> than M4&mdash;giving M0+ even one FP32 task collapses batch performance.</li>
-      </ul>
-    </li>
-    <li><strong>Insertion Sort:</strong>
-      <ul>
-        <li><em>What it computes:</em> Sorts 64-element integer windows whose initial disorder varies (nearly sorted, random, or reversed).</li>
-        <li><em>What is parallelizable:</em> Each 64-element window sorts independently.</li>
-        <li><em>Why chosen:</em> Serves as our <strong>unpredictable-runtime stress test</strong>. Unlike fixed-length filters, sorting cost depends strongly on input data (from linear to quadratic steps), and M0+ nearly matches M4 (1.11&times; at equal clocks), pitting static plans against dynamic work stealing.</li>
-      </ul>
-    </li>
+    <li><strong>Integer Finite Impulse Response (FIR) and Halo Filtering:</strong> Filters 16-bit sensor or audio samples using fixed coefficients. Independent channels run in parallel; continuous-stream chunks include overlapping boundary samples so filtering needs no communication between chunks once inputs are prepared. M4&#x27;s DSP instructions create core asymmetry that tests workload placement.</li>
+    <li><strong>Thresholding:</strong> Compares samples against a cutoff to produce a binary event mask. Independent blocks provide lightweight, memory-heavy work for testing whether M0+ offloading gains outweigh dispatch overhead.</li>
+    <li><strong>Reduction:</strong> Counts events in threshold masks, including a final aggregation across channels. It must wait for its input masks, testing dependency handling and synchronization overhead for short tasks.</li>
+    <li><strong>FP32 Biquad Filtering:</strong> Applies a recursive floating-point filter with sequential dependencies within each channel. Independent channels or windows with reset filter state run in parallel; M0+&#x27;s lack of an FPU tests whether schedulers avoid costly placements.</li>
+    <li><strong>Insertion Sort:</strong> Sorts independent 64-element integer windows with varying initial disorder. Similar per-core speeds and data-dependent execution times test dynamic balancing when static cost estimates are inaccurate.</li>
   </ul>
 
   <table>

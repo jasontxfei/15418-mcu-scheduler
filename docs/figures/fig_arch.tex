@@ -1,17 +1,17 @@
 \begin{tikzpicture}[
   x=1cm, y=1cm,
-  box/.style={draw, rounded corners=4pt, align=center, inner sep=6pt, font=\scriptsize},
+  box/.style={draw, rounded corners=4pt, align=center, inner sep=6pt, font=\sffamily\scriptsize},
   >=stealth
 ]
-  % Left Column (x = 0.0 .. 4.4)
-  \node[box, fill=blue!6, draw=blue!70!black, minimum width=4.4cm, minimum height=2.3cm] (host) at (2.2, 5.55) {
+  % short labels and fixed line breaks keep content inside each column
+  \node[box, fill=blue!6, draw=blue!70!black, minimum width=4.4cm, minimum height=1.8cm] (host) at (2.2, 5.75) {
     \textbf{\small Host AOT Compiler}\\[3pt]
     Calibrated per-core latencies\\
-    + shared-bus contention ($+11\text{--}15\%$)\\[4pt]
-    \tikz[baseline]\node[draw=blue!55!black, fill=blue!14, rounded corners=2pt, inner sep=3pt]{\scriptsize\textbf{Precomputed Tables (2.4\,KB Flash)}};
+    + shared-bus contention\\[4pt]
+    \tikz[baseline]\node[draw=blue!55!black, fill=blue!14, rounded corners=2pt, inner sep=3pt, minimum width=0pt, minimum height=0pt, align=center]{\scriptsize\textbf{Precomputed tables} $\cdot$ 2.4\,KB flash};
   };
 
-  \node[box, fill=amber!12, draw=amber!80!black, minimum width=4.4cm, minimum height=2.3cm] (ipc) at (2.2, 1.85) {
+  \node[box, fill=amber!12, draw=amber!80!black, minimum width=4.4cm, minimum height=2.3cm] (ipc) at (2.2, 1.65) {
     \textbf{\small Hardware Sync \& Timing}\\[3pt]
     IPC Wakeup Signal ($\sim 8\,\mu\text{s}$)\\
     Hardware IPC Spinlock\\
@@ -19,9 +19,9 @@
     {\tiny Synchronized cross-core timestamps}
   };
 
-  % Center Column (x = 6.0 .. 11.4, full 1.6 cm horizontal gap)
   \node[box, fill=slate!6, draw=slate!80!black, minimum width=5.4cm, minimum height=2.2cm] (m4) at (8.7, 5.75) {
-    \textbf{\small Cortex-M4 (Coordinator + Worker)}\\[3pt]
+    \textbf{\small Cortex-M4}\\
+    \textbf{Coordinator + Worker}\\[3pt]
     150 or 100\,MHz $\cdot$ Hardware FPU + DSP\\
     30.9\,KB code $\cdot$ 254\,KB private SRAM\\
     Runs scheduler \& compute-heavy tasks\\
@@ -29,7 +29,7 @@
   };
 
   \node[box, fill=red!8, draw=red!70!black, minimum width=4.9cm, minimum height=0.72cm] (bus) at (8.7, 3.70) {
-    \textbf{Shared Memory Bus ($+11\%$ to $+15\%$ contention)}
+    \textbf{Shared Memory Bus}
   };
 
   \node[box, fill=teal!6, draw=teal!80!black, minimum width=5.4cm, minimum height=2.2cm] (m0) at (8.7, 1.65) {
@@ -40,33 +40,32 @@
     offloaded signal \& sort tasks
   };
 
-  % Right Column: Shared SRAM (x = 13.0 .. 18.8, full 1.6 cm horizontal gap)
   \draw[rounded corners=5pt, fill=slate!4, draw=slate!80!black, thick] (13.0, 0.35) rectangle (18.8, 7.05);
   \node[align=center, font=\small] at (15.9, 6.62) {\textbf{Shared SRAM Arena}};
-  \node[align=center, font=\scriptsize, text=slate!70!black] at (15.9, 6.20) {15,856\,B used of 16,384\,B budget};
+  \node[align=center, font=\sffamily\scriptsize, text=slate!70!black] at (15.9, 6.20) {15,856\,B used of 16,384\,B budget};
 
-  \node[box, fill=slate!14, draw=slate!60!black, minimum width=5.1cm, minimum height=1.40cm] (s1) at (15.9, 4.95) {
+  \node[box, fill=slate!14, draw=slate!60!black, minimum width=5.1cm, minimum height=1.40cm] at (15.9, 4.95) {
     \textbf{Data \& Filter Pools (14.1\,KB)}\\[2pt]
     Input/output arrays, intermediate buffers,\\
     and filter tap configurations
   };
-  \node[box, fill=blue!10, draw=blue!60!black, minimum width=5.1cm, minimum height=1.40cm] (s2) at (15.9, 3.12) {
+  \node[box, fill=blue!10, draw=blue!60!black, minimum width=5.1cm, minimum height=1.40cm] at (15.9, 3.12) {
     \textbf{Task Descriptors (1.2\,KB)}\\[2pt]
     Up to 32 tasks: kernel type, sample count,\\
     per-core cost estimates, core eligibility
   };
-  \node[box, fill=teal!10, draw=teal!70!black, minimum width=5.1cm, minimum height=1.40cm] (s3) at (15.9, 1.30) {
+  \node[box, fill=teal!10, draw=teal!70!black, minimum width=5.1cm, minimum height=1.40cm] at (15.9, 1.30) {
     \textbf{Queues \& Dependency State (0.6\,KB)}\\[2pt]
     Per-core work queues, dependency edges,\\
     ready flags, buffer reference counts
   };
 
-  % Arrows with generous clearance
-  \draw[->, thick, blue!70!black] (4.4, 5.55) -- (6.0, 5.55);
-  \draw[->, thick, slate!75!black] (4.4, 1.85) -- (6.0, 1.85);
-  \draw[->, thick, slate!75!black] (4.4, 2.35) -- (5.2, 2.35) -- (5.2, 5.10) -- (6.0, 5.10);
-  \draw[thick, slate!75!black] (m4.south) -- (bus.north);
-  \draw[thick, slate!75!black] (bus.south) -- (m0.north);
-  \draw[->, thick, slate!75!black] (11.4, 5.55) -- (13.0, 4.75);
-  \draw[->, thick, slate!75!black] (11.4, 1.85) -- (13.0, 2.65);
+  % route coordination signals through the gap between columns
+  \draw[->, thick, blue!70!black] (host.east) -- (m4.west);
+  \draw[->, thick, slate!75!black] (ipc.east) -- (m0.west);
+  \draw[->, thick, slate!75!black] (ipc.north east) -- (5.2, 2.80) -- (5.2, 5.05) -- ([yshift=-0.70cm]m4.west);
+  % both cores reach shared SRAM through the common bus
+  \draw[<->, thick, slate!75!black] (m4.south) -- (bus.north);
+  \draw[<->, thick, slate!75!black] (bus.south) -- (m0.north);
+  \draw[<->, thick, slate!75!black] (bus.east) -- (13.0, 3.70);
 \end{tikzpicture}
