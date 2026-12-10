@@ -183,6 +183,7 @@ static void execute_job(uint32_t id, uint32_t core)
         case RT_OP_FIR:
             if (job->aux >= RT_MAX_FIR_PLANS ||
                 job->samples > 1024U ||
+                job->param < 0 ||
                 job->input_offset > RT_FIR_POOL_SAMPLES ||
                 job->samples > RT_FIR_POOL_SAMPLES - job->input_offset ||
                 job->output_offset >= RT_MID_POOL_SAMPLES ||
@@ -193,20 +194,81 @@ static void execute_job(uint32_t id, uint32_t core)
                 valid = false;
                 break;
             }
-            if (rt_shared.fir_kernel[core] == 0U)
             {
-                fir_filter_scalar(&rt_shared.plans[job->aux],
-                                  rt_shared.fir_in + job->input_offset,
-                                  rt_shared.mid_buf + job->output_offset,
-                                  job->samples);
+                const uint32_t hist = (uint32_t)job->param;
+                if (hist > job->input_offset ||
+                    (hist > 0U && hist >= rt_shared.plans[job->aux].tap_count))
+                {
+                    valid = false;
+                    break;
+                }
+                if (hist == 0U)
+                {
+                    if (rt_shared.fir_kernel[core] == 0U)
+                    {
+                        fir_filter_scalar(&rt_shared.plans[job->aux],
+                                          rt_shared.fir_in + job->input_offset,
+                                          rt_shared.mid_buf + job->output_offset,
+                                          job->samples);
+                    }
+                    else
+                    {
+                        fir_filter_dsp(&rt_shared.plans[job->aux],
+                                       rt_shared.fir_in + job->input_offset,
+                                       rt_shared.mid_buf + job->output_offset,
+                                       job->samples);
+                    }
+                }
+                else
+                {
+                    if (rt_shared.fir_kernel[core] == 0U)
+                    {
+                        fir_filter_halo_scalar(&rt_shared.plans[job->aux],
+                                               rt_shared.fir_in + job->input_offset,
+                                               hist,
+                                               rt_shared.mid_buf + job->output_offset,
+                                               job->samples);
+                    }
+                    else
+                    {
+                        fir_filter_halo_dsp(&rt_shared.plans[job->aux],
+                                            rt_shared.fir_in + job->input_offset,
+                                            hist,
+                                            rt_shared.mid_buf + job->output_offset,
+                                            job->samples);
+                    }
+                }
             }
-            else
+            break;
+
+        case RT_OP_FP32_BIQUAD:
+            if (job->samples > 1024U ||
+                job->input_offset > RT_FIR_POOL_SAMPLES ||
+                job->samples > RT_FIR_POOL_SAMPLES - job->input_offset ||
+                job->output_offset >= RT_MID_POOL_SAMPLES ||
+                job->samples >= RT_MID_POOL_SAMPLES - job->output_offset)
             {
-                fir_filter_dsp(&rt_shared.plans[job->aux],
-                               rt_shared.fir_in + job->input_offset,
-                               rt_shared.mid_buf + job->output_offset,
-                               job->samples);
+                valid = false;
+                break;
             }
+            fp32_biquad_i16_to_bits(rt_shared.fir_in + job->input_offset,
+                                    rt_shared.mid_buf + job->output_offset,
+                                    job->samples);
+            break;
+
+        case RT_OP_SORT:
+            if (job->samples > 1024U ||
+                job->input_offset > RT_FIR_POOL_SAMPLES ||
+                job->samples > RT_FIR_POOL_SAMPLES - job->input_offset ||
+                job->output_offset >= RT_MID_POOL_SAMPLES ||
+                job->samples >= RT_MID_POOL_SAMPLES - job->output_offset)
+            {
+                valid = false;
+                break;
+            }
+            sort_i16_to_i32(rt_shared.fir_in + job->input_offset,
+                            rt_shared.mid_buf + job->output_offset,
+                            job->samples);
             break;
 
         case RT_OP_THRESHOLD:

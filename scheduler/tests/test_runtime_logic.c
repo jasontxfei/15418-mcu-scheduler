@@ -392,12 +392,124 @@ static void test_static_aot_independent(void)
     assert(rt_shared.lock_acquires[0] == 0U && rt_shared.lock_acquires[1] == 0U);
 }
 
+static void test_fp32_sort_halo_mixed_policies(void)
+{
+    const uint32_t policies[] = {
+        RT_POLICY_GREEDY,
+        RT_POLICY_STATIC,
+        RT_POLICY_STEAL,
+        RT_POLICY_COST_AWARE,
+        RT_POLICY_STATIC_AOT
+    };
+    const int16_t coeffs[8] = {120, -45, 300, 15, -90, 64, -12, 8};
+
+    int32_t exp_fp32[64], exp_sort[64], exp_halo[128];
+    int16_t local_fp_in[64], local_sort_in[64], local_halo_in[128];
+
+    for (uint32_t n = 0U; n < 64U; ++n)
+    {
+        local_fp_in[n] = (int16_t)(-4000 + (int32_t)n * 131);
+        local_sort_in[n] = (int16_t)(16000 - (int32_t)n * 400);
+    }
+    for (uint32_t n = 0U; n < 128U; ++n)
+    {
+        local_halo_in[n] = (int16_t)(((n * 73U) % 1000U) - 500);
+    }
+    fp32_biquad_i16_to_bits(local_fp_in, exp_fp32, 64U);
+    sort_i16_to_i32(local_sort_in, exp_sort, 64U);
+    for (uint32_t n = 0U; n < 128U; ++n)
+    {
+        int64_t acc = 0;
+        for (uint32_t k = 0U; k < 8U && k <= n; ++k)
+        {
+            acc += (int64_t)local_halo_in[n - k] * coeffs[k];
+        }
+        exp_halo[n] = (int32_t)acc;
+    }
+
+    for (size_t p_idx = 0U; p_idx < sizeof(policies) / sizeof(policies[0]); ++p_idx)
+    {
+        const uint32_t policy = policies[p_idx];
+        init_shared_clean();
+        poison_outputs();
+        assert(fir_plan_init(&rt_shared.plans[0], coeffs, 8U));
+
+        memcpy(&rt_shared.fir_in[0], local_fp_in, sizeof(local_fp_in));
+        memcpy(&rt_shared.fir_in[64], local_sort_in, sizeof(local_sort_in));
+        memcpy(&rt_shared.fir_in[128], local_halo_in, sizeof(local_halo_in));
+
+        rt_shared.job_count = 4U;
+        /* Job 0: FP32 biquad -> mid[0..63] + guard mid[64] */
+        rt_shared.jobs[0].op = RT_OP_FP32_BIQUAD;
+        rt_shared.jobs[0].samples = 64U;
+        rt_shared.jobs[0].input_offset = 0U;
+        rt_shared.jobs[0].output_offset = 0U;
+        rt_shared.jobs[0].eligible_mask = RT_CORE_ANY;
+        rt_shared.jobs[0].est_ticks[0] = 600U;
+        rt_shared.jobs[0].est_ticks[1] = 12000U;
+
+        /* Job 1: Sort -> mid[65..128] + guard mid[129] */
+        rt_shared.jobs[1].op = RT_OP_SORT;
+        rt_shared.jobs[1].samples = 64U;
+        rt_shared.jobs[1].input_offset = 64U;
+        rt_shared.jobs[1].output_offset = 65U;
+        rt_shared.jobs[1].eligible_mask = RT_CORE_ANY;
+        rt_shared.jobs[1].est_ticks[0] = 800U;
+        rt_shared.jobs[1].est_ticks[1] = 2000U;
+
+        /* Job 2: Halo FIR chunk 0 (hist=0) -> mid[130..193] + guard mid[194] */
+        rt_shared.jobs[2].op = RT_OP_FIR;
+        rt_shared.jobs[2].samples = 64U;
+        rt_shared.jobs[2].input_offset = 128U;
+        rt_shared.jobs[2].output_offset = 130U;
+        rt_shared.jobs[2].aux = 0U;
+        rt_shared.jobs[2].param = 0;
+        rt_shared.jobs[2].eligible_mask = RT_CORE_ANY;
+        rt_shared.jobs[2].est_ticks[0] = 1000U;
+        rt_shared.jobs[2].est_ticks[1] = 5000U;
+
+        /* Job 3: Halo FIR chunk 1 (hist=7) -> mid[195..258] + guard mid[259] */
+        rt_shared.jobs[3].op = RT_OP_FIR;
+        rt_shared.jobs[3].samples = 64U;
+        rt_shared.jobs[3].input_offset = 192U;
+        rt_shared.jobs[3].output_offset = 195U;
+        rt_shared.jobs[3].aux = 0U;
+        rt_shared.jobs[3].param = 7;
+        rt_shared.jobs[3].eligible_mask = RT_CORE_ANY;
+        rt_shared.jobs[3].est_ticks[0] = 1000U;
+        rt_shared.jobs[3].est_ticks[1] = 5000U;
+
+        if (policy == RT_POLICY_STATIC_AOT)
+        {
+            const uint8_t m4_list[2] = {0U, 2U};
+            const uint8_t m0_list[2] = {1U, 3U};
+            rt_load_aot_plan(m4_list, 2U, m0_list, 2U);
+        }
+        rt_reset_batch_state(policy, 1U, 0U, 1U, 1U, 0U);
+        run_two_threads(policy, 30U + (uint32_t)p_idx);
+        verify_common_invariants();
+
+        for (uint32_t n = 0U; n < 64U; ++n)
+        {
+            assert(rt_shared.mid_buf[0U + n] == exp_fp32[n]);
+            assert(rt_shared.mid_buf[65U + n] == exp_sort[n]);
+            assert(rt_shared.mid_buf[130U + n] == exp_halo[n]);
+            assert(rt_shared.mid_buf[195U + n] == exp_halo[64U + n]);
+        }
+        assert(rt_shared.mid_buf[64U] == TEST_POISON_I32);
+        assert(rt_shared.mid_buf[129U] == TEST_POISON_I32);
+        assert(rt_shared.mid_buf[194U] == TEST_POISON_I32);
+        assert(rt_shared.mid_buf[259U] == TEST_POISON_I32);
+    }
+}
+
 int main(void)
 {
     test_static_priority_and_skip_gate();
     test_cost_aware_affinity_and_straggler();
     test_dag_fir_threshold_reduce_all_policies();
     test_static_aot_independent();
+    test_fp32_sort_halo_mixed_policies();
     printf("PASS: runtime host logic tests (sizeof(rt_shared_t)=%zu bytes)\n",
            sizeof(rt_shared_t));
     return 0;

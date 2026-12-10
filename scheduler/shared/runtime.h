@@ -25,7 +25,9 @@ enum
     RT_OP_NOOP = 0,
     RT_OP_FIR = 1,
     RT_OP_THRESHOLD = 2,
-    RT_OP_REDUCE = 3
+    RT_OP_REDUCE = 3,
+    RT_OP_FP32_BIQUAD = 4,
+    RT_OP_SORT = 5
 };
 
 enum

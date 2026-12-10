@@ -14,177 +14,225 @@ typedef struct
     uint8_t m0_jobs[RT_MAX_JOBS];
 } rt_aot_plan_t;
 
-static const rt_aot_plan_t aot_plans_150[14] = {
-    /* 0: fir_32x64_t8 (pred 418.44 us) */
+static const rt_aot_plan_t aot_plans_150[18] = {
+    /* 0: fir_32x64_t8 (pred 419.97 us) */
     {
         .m4_count = 27U, .m0_count = 5U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 1: fir_32x64_t32 (pred 1292.09 us) */
+    /* 1: fir_32x64_t32 (pred 1293.45 us) */
     {
         .m4_count = 27U, .m0_count = 5U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 2: fir_4x512_t16 (pred 708.43 us) */
+    /* 2: fir_4x512_t16 (pred 708.85 us) */
     {
         .m4_count = 4U, .m0_count = 0U, .m0_skipped = 1U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 3: fir_2x1024_t16 (pred 705.44 us) */
+    /* 3: fir_2x1024_t16 (pred 705.65 us) */
     {
         .m4_count = 2U, .m0_count = 0U, .m0_skipped = 1U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 4: fir_32x1_t8 (pred 51.75 us) */
+    /* 4: fir_32x1_t8 (pred 54.74 us) */
     {
         .m4_count = 27U, .m0_count = 5U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 5: thresh_16x64 (pred 63.28 us) */
+    /* 5: thresh_16x64 (pred 63.67 us) */
     {
         .m4_count = 13U, .m0_count = 3U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 6: thresh_4x256 (pred 54.17 us) */
+    /* 6: thresh_4x256 (pred 54.27 us) */
     {
         .m4_count = 3U, .m0_count = 1U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 7: fir_mixed_32_t32 (pred 1207.25 us) */
+    /* 7: fir_mixed_32_t32 (pred 1208.93 us) */
     {
         .m4_count = 22U, .m0_count = 10U, .m0_skipped = 0U, .reserved = 0U,
-        .m4_jobs = {3U, 7U, 11U, 15U, 19U, 23U, 27U, 31U, 10U, 14U, 18U, 22U, 26U, 30U, 9U, 13U, 17U, 21U, 25U, 29U, 24U, 28U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
-        .m0_jobs = {2U, 6U, 1U, 5U, 0U, 4U, 8U, 12U, 16U, 20U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m4_jobs = {3U, 7U, 11U, 15U, 19U, 23U, 27U, 31U, 2U, 6U, 10U, 14U, 18U, 22U, 26U, 30U, 8U, 12U, 16U, 20U, 24U, 28U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {1U, 5U, 9U, 13U, 17U, 21U, 25U, 29U, 0U, 4U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 8: mixed_fir16_thresh16 (pred 695.37 us) */
+    /* 8: mixed_fir16_thresh16 (pred 696.82 us) */
     {
         .m4_count = 19U, .m0_count = 13U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 9: mixed_fir4_thresh8_coarse (pred 694.30 us) */
+    /* 9: mixed_fir4_thresh8_coarse (pred 694.85 us) */
     {
         .m4_count = 4U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 10: mixed_m4only_cap (pred 700.27 us) */
+    /* 10: mixed_m4only_cap (pred 701.25 us) */
     {
         .m4_count = 8U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 11: mixed_mispredicted (pred 425.39 us) */
+    /* 11: mixed_mispredicted (pred 428.17 us) */
     {
         .m4_count = 14U, .m0_count = 10U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 3U, 5U, 7U, 8U, 10U, 12U, 14U, 2U, 4U, 6U, 11U, 13U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 16U, 18U, 20U, 22U, 9U, 17U, 19U, 21U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 12: dag_12ch_fir_thresh (pred 299.82 us) */
+    /* 12: dag_12ch_fir_thresh (pred 301.11 us) */
     {
         .m4_count = 13U, .m0_count = 11U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 22U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 13: dag_10ch_fir_thresh_reduce (pred 457.75 us) */
+    /* 13: dag_10ch_fir_thresh_reduce (pred 458.71 us) */
     {
         .m4_count = 11U, .m0_count = 10U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 19U, 20U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
+    /* 14: fp32_biquad_16x64 (pred 176.64 us) */
+    {
+        .m4_count = 16U, .m0_count = 0U, .m0_skipped = 1U, .reserved = 0U,
+        .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 15: mixed_fp32_12_thresh_12 (pred 162.60 us) */
+    {
+        .m4_count = 14U, .m0_count = 10U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 22U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 16: sort_data_dep_24x64 (pred 1542.20 us) */
+    {
+        .m4_count = 16U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 17: fir_halo_stream_16x128 (pred 1281.37 us) */
+    {
+        .m4_count = 14U, .m0_count = 2U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
 };
 
-static const rt_aot_plan_t aot_plans_100[14] = {
-    /* 0: fir_32x64_t8 (pred 553.78 us) */
+static const rt_aot_plan_t aot_plans_100[18] = {
+    /* 0: fir_32x64_t8 (pred 557.27 us) */
     {
         .m4_count = 24U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 1: fir_32x64_t32 (pred 1720.93 us) */
+    /* 1: fir_32x64_t32 (pred 1723.66 us) */
     {
         .m4_count = 24U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 2: fir_4x512_t16 (pred 891.28 us) */
+    /* 2: fir_4x512_t16 (pred 891.12 us) */
     {
         .m4_count = 3U, .m0_count = 1U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 3: fir_2x1024_t16 (pred 1058.36 us) */
+    /* 3: fir_2x1024_t16 (pred 1058.66 us) */
     {
         .m4_count = 2U, .m0_count = 0U, .m0_skipped = 1U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 4: fir_32x1_t8 (pred 66.73 us) */
+    /* 4: fir_32x1_t8 (pred 70.41 us) */
     {
         .m4_count = 23U, .m0_count = 9U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 5: thresh_16x64 (pred 78.18 us) */
+    /* 5: thresh_16x64 (pred 78.83 us) */
     {
-        .m4_count = 10U, .m0_count = 6U, .m0_skipped = 0U, .reserved = 0U,
-        .m4_jobs = {6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
-        .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m4_count = 11U, .m0_count = 5U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 1U, 2U, 3U, 4U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 6: thresh_4x256 (pred 72.48 us) */
+    /* 6: thresh_4x256 (pred 72.79 us) */
     {
         .m4_count = 2U, .m0_count = 2U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 7: fir_mixed_32_t32 (pred 1587.20 us) */
+    /* 7: fir_mixed_32_t32 (pred 1589.24 us) */
     {
         .m4_count = 18U, .m0_count = 14U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {3U, 7U, 11U, 15U, 19U, 23U, 27U, 31U, 18U, 22U, 26U, 30U, 25U, 29U, 16U, 20U, 24U, 28U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {2U, 6U, 10U, 14U, 1U, 5U, 9U, 13U, 17U, 21U, 0U, 4U, 8U, 12U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 8: mixed_fir16_thresh16 (pred 907.23 us) */
+    /* 8: mixed_fir16_thresh16 (pred 909.41 us) */
     {
         .m4_count = 17U, .m0_count = 15U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 27U, 28U, 29U, 30U, 31U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 2U, 3U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U, 25U, 26U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 9: mixed_fir4_thresh8_coarse (pred 875.39 us) */
+    /* 9: mixed_fir4_thresh8_coarse (pred 875.38 us) */
     {
         .m4_count = 5U, .m0_count = 7U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 2U, 3U, 10U, 11U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 4U, 5U, 6U, 7U, 8U, 9U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 10: mixed_m4only_cap (pred 1027.93 us) */
+    /* 10: mixed_m4only_cap (pred 1029.16 us) */
     {
         .m4_count = 8U, .m0_count = 8U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 11: mixed_mispredicted (pred 548.93 us) */
+    /* 11: mixed_mispredicted (pred 552.08 us) */
     {
         .m4_count = 9U, .m0_count = 15U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {1U, 3U, 5U, 7U, 8U, 10U, 12U, 14U, 6U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 2U, 4U, 16U, 18U, 20U, 22U, 9U, 11U, 13U, 15U, 17U, 19U, 21U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 12: dag_12ch_fir_thresh (pred 396.26 us) */
+    /* 12: dag_12ch_fir_thresh (pred 397.80 us) */
     {
         .m4_count = 11U, .m0_count = 13U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
-    /* 13: dag_10ch_fir_thresh_reduce (pred 613.65 us) */
+    /* 13: dag_10ch_fir_thresh_reduce (pred 614.76 us) */
     {
         .m4_count = 10U, .m0_count = 11U, .m0_skipped = 0U, .reserved = 0U,
         .m4_jobs = {2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 19U, 20U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
         .m0_jobs = {0U, 1U, 10U, 11U, 12U, 13U, 14U, 15U, 16U, 17U, 18U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 14: fp32_biquad_16x64 (pred 264.96 us) */
+    {
+        .m4_count = 16U, .m0_count = 0U, .m0_skipped = 1U, .reserved = 0U,
+        .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 15: mixed_fp32_12_thresh_12 (pred 215.83 us) */
+    {
+        .m4_count = 12U, .m0_count = 12U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 16: sort_data_dep_24x64 (pred 1711.56 us) */
+    {
+        .m4_count = 12U, .m0_count = 12U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {12U, 13U, 14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+    },
+    /* 17: fir_halo_stream_16x128 (pred 1692.18 us) */
+    {
+        .m4_count = 12U, .m0_count = 4U, .m0_skipped = 0U, .reserved = 0U,
+        .m4_jobs = {4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
+        .m0_jobs = {0U, 1U, 2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U},
     },
 };
 

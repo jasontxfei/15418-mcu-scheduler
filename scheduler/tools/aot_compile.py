@@ -52,7 +52,7 @@ def contention_makespan(s4, s0, wake_ticks, alpha_fir, alpha_thr, alpha0):
     b0 = sum(j['est_m0_ticks'] for j in s0)
     if b0 <= 0:
         return float(b4) + wake_ticks * 0.25
-    w_fir = sum(j['est_m0_ticks'] for j in s0 if j['op'] == 'fir')
+    w_fir = sum(j['est_m0_ticks'] for j in s0 if j['op'] in ('fir', 'fp32_biquad'))
     w_thr = b0 - w_fir
     alpha4 = (w_fir * alpha_fir + w_thr * alpha_thr) / b0
     r4 = max(0.0, b4 - wake_ticks)
@@ -169,7 +169,7 @@ def simulate_dag(jobs, m4_list, m0_list, deps, wake_ticks, handoff_ticks, alpha_
         both = active_job[0] is not None and active_job[1] is not None
         if both:
             m0_op = jobs[active_job[1]]['op']
-            a4 = alpha_fir if m0_op == 'fir' else alpha_thr
+            a4 = alpha_fir if m0_op in ('fir', 'fp32_biquad') else alpha_thr
             rate0 = 1.0 / (1.0 + a4)
             rate1 = 1.0 / (1.0 + alpha0)
         else:
@@ -274,13 +274,13 @@ def compile_for_clock(clock_mhz):
     a_fir, a_thr, a0 = extract_contention_factors(data, clock_mhz)
     plans = []
     print(f'=== AOT Compile {clock_mhz} MHz (wake={wake_ticks} ticks, alpha_fir={a_fir:.3f}, alpha_thr={a_thr:.3f}, alpha0={a0:.3f}) ===')
-    for wid in range(14):
+    for wid in range(18):
         tr = next(t for t in data['traces'] if t['workload_id'] == wid and t['policy'] == 'static')
         jobs = tr['intervals']
-        if wid < 12:
-            m4_list, m0_list, mk = solve_independent(jobs, wake_ticks, a_fir, a_thr, a0)
-        else:
+        if wid in (12, 13):
             m4_list, m0_list, mk = solve_dag(wid, jobs, wake_ticks, a_fir, a_thr, a0)
+        else:
+            m4_list, m0_list, mk = solve_independent(jobs, wake_ticks, a_fir, a_thr, a0)
         assert sorted(m4_list + m0_list) == list(range(len(jobs)))
         plans.append((tr['workload'], m4_list, m0_list, mk * scale))
         print(f"  wid={wid:2d} {tr['workload']:26s} -> M4={len(m4_list):2d}, M0+={len(m0_list):2d}, pred={mk*scale:7.2f}us")
@@ -312,7 +312,7 @@ def emit_header(plans_150, plans_100):
         '',
     ]
     for name, plans in [('aot_plans_150', plans_150), ('aot_plans_100', plans_100)]:
-        lines.append(f'static const rt_aot_plan_t {name}[14] = {{')
+        lines.append(f'static const rt_aot_plan_t {name}[18] = {{')
         for wid, (wname, m4_list, m0_list, pred_us) in enumerate(plans):
             skip = 1 if len(m0_list) == 0 else 0
             lines.append(f'    /* {wid}: {wname} (pred {pred_us:.2f} us) */')
