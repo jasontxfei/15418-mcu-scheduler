@@ -52,8 +52,8 @@
   </ol>
   <p>The 18 workloads span uniform fine/heavy FIR, coarse stragglers, tiny overhead gating, pure Threshold, mixed-size FIR, mixed FIR+Threshold affinity, M4-only capability masks, 4&times; misprediction, 2-stage and fan-in DAGs, pure/mixed FP32 asymmetry (<code>fp32_biquad_16x64</code>, <code>mixed_fp32_12_thresh_12</code>), organic bursty insertion sort (<code>sort_data_dep_24x64</code>: 12 nearly-sorted, 6 random, 6 reverse-sorted chunks whose static estimates equal the random mean), and continuous overlap-save halo streaming (<code>fir_halo_stream_16x128</code>: 2,048-sample unbroken convolution across 16 chunks).</p>
 
-  <h2>3. Implementation Details and Scheduling Algorithms</h2>
-  <h3>3.1 Shared-SRAM Runtime, Synchronization, and Kernels</h3>
+  <h2>3. Scheduling Design and Runtime Architecture</h2>
+  <h3>3.1 Shared-SRAM Runtime and Execution Model</h3>
   <figure>
     <img src="figures/fig_arch.svg" alt="PSoC 6 dual-core runtime, hardware synchronization, shared SRAM layout, and AOT compiler architecture">
     <figcaption>Figure 1: PSoC 6 dual-core runtime, hardware synchronization primitives, shared-SRAM layout, and XLA-inspired host AOT compilation pipeline.</figcaption>
@@ -70,25 +70,34 @@
       <tr><td><strong>Total <code>rt_shared_t</code></strong></td><td><strong>15,856</strong></td><td style="text-align:left"><strong>Shared <code>.runtime_shared</code> at <code>0x08043800</code> (&le; 16,384&nbsp;B limit)</strong></td></tr>
     </tbody>
   </table>
-  <p>Benchmark references and 31-trial buffers live in M4 private <code>.bss</code> (161,332&nbsp;B); compiled <code>aot_schedules.h</code> tables occupy 2,448&nbsp;B in M4 flash. M0+ enters an interrupt-safe sleep loop (<code>__disable_irq(); if (!pending) { __DSB(); __WFI(); } __enable_irq();</code>), wakes via IPC Channel 8 (<code>8.00</code>&nbsp;&mu;s at 150/75&nbsp;MHz), and synchronizes mutable claim/DAG state via hardware IPC Channel 9 spinlock with <code>__DMB()</code> memory barriers and a 200k-attempt deadlock guard. M4 directly calibrates shared-SRAM bus contention by polling until M0+&rsquo;s concurrent job enters <code>RT_STATE_RUNNING</code> before timing its own <code>FIR(64, 32t)</code> burst.</p>
+  <p><strong>Dual-Core Execution Model &amp; DAG Representation:</strong> M0+ sleeps in <code>__WFI()</code> until woken once per batch by M4 over IPC Channel&nbsp;8 (<code>8.00</code>&nbsp;&mu;s wake latency at 150/75&nbsp;MHz), while M4 private <code>.bss</code> isolates all benchmark references (161,332&nbsp;B). Dynamic claiming and DAG updates synchronize via hardware IPC spinlock Channel&nbsp;9, whereas static independent policies execute disjoint queues with zero claim locks. Producer-consumer edges live in <code>edges[]</code> and <code>pred_edges[]</code>, tracking execution readiness (<code>remaining_deps</code>) and buffer lifetimes (<code>live_refs[]</code>).</p>
 
-  <h3>3.2 Scheduling Algorithms</h3>
+  <h3>3.2 Scheduling Policies and Motivation</h3>
+  <ol>
+    <li><strong><code>m4_only</code> (Direct Sequential Baseline):</strong> Runs all jobs sequentially on M4 in topological order with zero locks, IPC wakeup, or scheduler bookkeeping. <em>Targets:</em> establishing the strongest honest single-core baseline.</li>
+    <li><strong><code>greedy</code> (Central Ready Queue):</strong> Idle cores dynamically pull the lowest-index eligible ready bit from <code>ready_mask</code> under a shared lock. <em>Targets:</em> low-complexity dynamic balancing. On identical parallel machines, Graham&rsquo;s greedy list scheduling is a classic <strong>2-approximation</strong> (&le; 2&middot;OPT, and 1.5&middot;OPT on two identical cores), which makes it strong when core speeds are close or runtimes are unpredictable; on asymmetric cores, however, that guarantee breaks because M0+ can grab a slow M4-favored job and create a severe straggler.</li>
+    <li><strong><code>steal</code> (Bounded Work-Stealing Deques):</strong> Without a cost model, splits initially ready M0+-eligible jobs 50/50 across per-core deques; each worker pops locally from the front, pushes newly unlocked DAG successors locally, and steals from the peer&rsquo;s back when idle. <em>Targets:</em> decentralized dynamic load balancing and producer-consumer locality under data-dependent variance (e.g., insertion sort) or irregular DAGs.</li>
+    <li><strong><code>static</code> (On-MCU Profiled HEFT-Style Assignment):</strong> Uses calibrated per-core cost models on M4 to sort jobs and assign each to the core minimizing earliest finish time, suppressing M0+ wakeup when offloading cannot beat solo M4. <em>Targets:</em> eliminating claim locks and preventing M0+ stragglers online.</li>
+    <li><strong><code>cost_aware</code> (Dynamic Affinity + Live Tail Guard):</strong> Ranks jobs by M0+/M4 relative slowdown so M4 prioritizes M4-advantaged work (<code>FP32</code>, <code>FIR</code>) and M0+ prioritizes memory-bound work (<code>Threshold</code>, <code>Reduce</code>), guarded by an early skip gate and a live tail guard blocking M0+ from claiming work that would outlast M4. <em>Targets:</em> combining dynamic flexibility with heterogeneity awareness.</li>
+    <li><strong><code>static_aot</code> (Host XLA-Inspired Contention-Aware AOT Compiler):</strong> Moves planning offline to <code>tools/aot_compile.py</code>, modeling both per-core costs and directly measured shared-SRAM contention to bake per-core schedules into M4 flash (2,448&nbsp;B). <em>Targets:</em> eliminating 19&ndash;65&nbsp;&mu;s of on-MCU planning cost and preventing contention-induced over-offloading.</li>
+  </ol>
+
+  <h3>3.3 Core Scheduling Algorithms</h3>
   <div class="alg">
-    <strong>Algorithm 1: Dynamic Baselines &mdash; <code>greedy</code> &amp; Bounded <code>steal</code></strong>
-    <code>greedy(core)</code> acquires IPC lock Ch.&nbsp;9, claims the lowest-index eligible ready bit in <code>ready_mask</code>, releases the lock, and runs to completion.<br>
-    <code>steal(core)</code> seeds non-M0+-eligible jobs onto M4 and splits M0+-eligible ready jobs 50/50 across bounded deques <code>q[0]</code>, <code>q[1]</code>. Each worker pops eligible work from the <em>front</em> of <code>q[core]</code> and steals from the <em>back</em> of <code>q[1-core]</code> under Ch.&nbsp;9; DAG unlocks push newly ready successors onto the deque of the producing (or eligible) core.
+    <strong>1. HEFT-Style Critical-Path &amp; Earliest-Finish-Time (<code>static</code>)</strong>
+    Sorts independent batches descending by <code>max(e4, e0)</code> and DAGs descending by reverse-topological upward rank <code>rank[j] = mean(e4, e0) + max_{s &isin; succ(j)} rank[s]</code>. Each job picks the eligible core minimizing earliest finish time (charging <code>T_wake</code> once on M0+&rsquo;s first job and <code>T_handoff</code> across cross-core DAG edges), suppressing M0+ wake when empty and running independent batches lock-free.
   </div>
   <div class="alg">
-    <strong>Algorithm 2: On-MCU Profiled <code>static</code> (HEFT-Style EFT + Lock-Free Independent Loop)</strong>
-    On M4: compute upward critical-path rank <code>rank[j] = mean(e4, e0) + max_{s &isin; succ(j)} rank[s]</code> for DAGs (or <code>max(e4, e0)</code> for independent batches) and sort descending. Assign each job to the eligible core minimizing earliest finish time <code>EFT[c] = max(avail[c], pred_rdy) + est[j][c] + wake_if_first(c)</code> (adding <code>handoff_ticks</code> across cross-core edges). If M0+ gets 0 jobs, suppress IPC wake (<code>m0_skipped = 1</code>). Independent batches run per-core lists with <strong>zero IPC claim locks</strong>.
+    <strong>2. Relative-Affinity Ranking &amp; Live Tail Guard (<code>cost_aware</code>)</strong>
+    Computes 32-bit ratios <code>r[j] = (e0 &lt;&lt; 10) / max(e4, 1)</code> on M4 (removing slow 64-bit multiplies inside M0+ locks cut <code>fir_32x1_t8</code> latency by 13.8&times;), applies an <em>O(n)</em> skip check + two-cursor simulation to take a zero-lock M4 fast path on tiny/coarse batches, orders M4 vs. M0+ from opposite affinity ends, and enforces M0+&rsquo;s live tail check <code>e0 + T_handoff &le; rem_M4</code> before claiming.
   </div>
   <div class="alg">
-    <strong>Algorithm 3: <code>cost_aware</code> (32-Bit Fixed-Point Affinity + Skip Gate + Live Tail Guard)</strong>
-    Once on M4 (eliminating slow 64-bit math inside M0+ locks), precompute <code>r[j] = (est_m0 &lt;&lt; 10) / max(est_m4, 1)</code>, apply an <em>O(n)</em> skip-offload gate + two-cursor simulation to fall back to a zero-lock M4 fast path on tiny/coarse batches, and sort M4&rsquo;s list descending by <code>(rank, r[j])</code> vs.\ M0+&rsquo;s ascending by <code>r[j]</code>. Under Ch.&nbsp;9 lock, M0+ claims its lowest-ratio ready job only if <code>est_m0 + handoff &le; rem_m4</code> (live tail guard).
+    <strong>3. Handling Data Dependencies Across Policies</strong>
+    Under <code>greedy</code>, idle cores poll <code>ready_mask</code> until producers decrement <code>remaining_deps</code>. Under <code>steal</code>, finishing a producer pushes newly ready successors onto the producing core&rsquo;s own deque for locality. Under <code>cost_aware</code>, M0+ stays awake whenever <code>pending_deps_jobs &gt; 0</code> even after declining a heavy ready job so it can still execute downstream <code>Threshold</code> jobs. Under <code>static</code> and <code>static_aot</code>, per-core lists run without claim locks and simply spin on <code>remaining_deps[j] == 0</code> at cross-core edges.
   </div>
   <div class="alg">
-    <strong>Algorithm 4: Host XLA-Inspired <code>static_aot</code> (<code>tools/aot_compile.py</code>)</strong>
-    Reads calibrated JSONs plus measured bus-contention slowdowns (&alpha;<sub>fir</sub>, &alpha;<sub>thr</sub>, &alpha;<sub>0</sub>). For independent batches, groups identical job types and exhaustively minimizes the overlap-stretched makespan using M0+-weighted contention &alpha;<sub>4</sub> (compute ops <code>FIR</code>/<code>FP32</code> use &alpha;<sub>fir</sub>; memory ops <code>Threshold</code>/<code>Reduce</code>/<code>Sort</code> use &alpha;<sub>thr</sub>). For DAGs, runs a discrete-event simulator integrating core work at rates <code>1/(1+&alpha;<sub>4</sub>)</code> and <code>1/(1+&alpha;<sub>0</sub>)</code>. Emits static tables into <code>shared/aot_schedules.h</code> for 0&nbsp;&mu;s runtime planning.
+    <strong>4. Contention-Aware Host AOT Scheduling (<code>static_aot</code>)</strong>
+    Models concurrent shared-SRAM contention slowdowns (&alpha;<sub>fir</sub>, &alpha;<sub>thr</sub>, &alpha;<sub>0</sub>), stretching overlapped work by <code>1 + &alpha;<sub>4</sub></code> and <code>1 + &alpha;<sub>0</sub></code> (weighted by M0+ compute vs. memory ops). Groups identical jobs to solve exact contention-aware partitions for independent batches, runs a discrete-event contention simulator for DAGs, and emits static flash tables for 0&nbsp;&mu;s runtime planning.
   </div>
 
   <h2>4. Results and Quantitative Analysis</h2>
