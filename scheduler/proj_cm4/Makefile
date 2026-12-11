@@ -23,7 +23,25 @@
 # limitations under the License.
 ################################################################################
 
-include ../common.mk
+MTB_TYPE=PROJECT
+TARGET=APP_CY8CPROTO-063-BLE
+TOOLCHAIN=GCC_ARM
+CONFIG=Custom
+BENCH_OPT ?= -O2
+APP_MODE ?= sequential
+ifneq ($(filter $(APP_MODE),sequential dispatch greedy runtime),$(APP_MODE))
+$(error APP_MODE must be sequential, dispatch, greedy, or runtime)
+endif
+
+CY_WIN_HOME=$(subst \,/,$(USERPROFILE))
+CY_TOOLS_PATHS ?= $(wildcard \
+    $(CY_WIN_HOME)/ModusToolbox/tools_* \
+    $(HOME)/ModusToolbox/tools_* \
+    /Applications/ModusToolbox/tools_*)
+CY_TOOLS_DIR=$(lastword $(sort $(wildcard $(CY_TOOLS_PATHS))))
+ifeq ($(CY_TOOLS_DIR),)
+$(error Unable to find any of the available CY_TOOLS_PATHS -- $(CY_TOOLS_PATHS))
+endif
 
 ################################################################################
 # Basic Configuration

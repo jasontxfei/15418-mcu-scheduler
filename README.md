@@ -1,49 +1,31 @@
-# 15-418 Project Website
+# 15-418 Heterogeneous MCU Scheduler
 
-Workload- and Memory-Aware Scheduler for Heterogeneous Embedded MCU Cores
+Workload- and Memory-Aware Scheduler for Heterogeneous Embedded MCU Cores (Infineon PSoC 6: Cortex-M4 + Cortex-M0+).
 
-Jason Tang (jasont2) and Catherine Li (catheri5) · Fall 2026
+Jason Tang (`jasont2`) and Catherine Li (`catheri5`) · Fall 2026
 
 - Website: https://jasontxfei.github.io/15418-mcu-scheduler/
-- Proposal (HTML): https://jasontxfei.github.io/15418-mcu-scheduler/proposal.html
-- Proposal (PDF): https://jasontxfei.github.io/15418-mcu-scheduler/proposal.pdf
+- Final Report: [HTML](https://jasontxfei.github.io/15418-mcu-scheduler/final.html) · [PDF](https://jasontxfei.github.io/15418-mcu-scheduler/final.pdf)
+- Milestone Report: [HTML](https://jasontxfei.github.io/15418-mcu-scheduler/milestone.html) · [PDF](https://jasontxfei.github.io/15418-mcu-scheduler/milestone.pdf)
+- Proposal: [HTML](https://jasontxfei.github.io/15418-mcu-scheduler/proposal.html) · [PDF](https://jasontxfei.github.io/15418-mcu-scheduler/proposal.pdf)
 
-The site uses plain HTML and default browser styling. No CSS, JavaScript, dependencies, or build step are required to serve it.
+## Repository Layout
 
-## Firmware benchmark
+- `docs/` — Project website, figures, proposal, milestone, and final report (`LaTeX`, `PDF`, `HTML`).
+- `scheduler/shared/` — Dual-core C runtime, kernels (`FIR`, `Threshold`, `Reduce`, `FP32 Biquad`, `Insertion Sort`), IPC transport, and generated AOT schedule tables.
+- `scheduler/proj_cm0p/`, `scheduler/proj_cm4/` — PSoC 6 Cortex-M0+ and Cortex-M4 firmware targets and on-device benchmark drivers.
+- `scheduler/tests/` — Host C unit tests (`test_fir.c`, `test_ops.c`, `test_runtime_logic.c`).
+- `scheduler/tools/` — Host AOT schedule compiler (`aot_compile.py`) and hardware measurement runners (`measure_*.py`).
+- `scheduler/benchmarks/` — Captured PSoC 6 JSON/CSV benchmark datasets ([RUNTIME.md](scheduler/RUNTIME.md), [GREEDY.md](scheduler/GREEDY.md)).
 
-The `jason/greedy-baseline` branch adds concurrent first-available-worker FIR
-batches and retains the sequential and single-job dispatch benchmarks. Start with
-[the runtime plan](scheduler/PLAN.md), which distinguishes completed work from
-the planned mixed workloads, profiled greedy static assignment, work stealing,
-cost-aware scheduling, and dependency graphs.
+## Build and Test
 
-- [Sequential FIR reference](scheduler/BENCHMARK.md): operation semantics,
-  strongest tested M4 baseline, and reproduction.
-- [Initial per-core results](scheduler/benchmarks/per-core-results.json): separate
-  FIR-call timings on M4/M0+ and the M4 board-repeat comparison.
-- [Cross-core dispatch](scheduler/DISPATCH.md): ownership, memory layout,
-  interrupt wakeup, correctness checks, and handoff timing.
-- [Naive greedy baseline](scheduler/GREEDY.md): simultaneous work on both cores,
-  matched sequential comparisons, job ownership, and overlap traces.
+```sh
+# Host unit tests (from scheduler/)
+cc -std=c11 -Wall -Wextra -Werror -DMCU_HOST_TEST -Ishared tests/test_fir.c shared/fir.c -o /tmp/test_fir && /tmp/test_fir
+cc -std=c11 -Wall -Wextra -Werror -DMCU_HOST_TEST -Ishared tests/test_ops.c shared/ops.c -o /tmp/test_ops && /tmp/test_ops
+cc -std=c11 -Wall -Wextra -Werror -DMCU_HOST_TEST -Ishared tests/test_runtime_logic.c shared/runtime.c shared/fir.c shared/ops.c -lpthread -o /tmp/test_rt && /tmp/test_rt
 
-The runtime accepts explicit jobs from the application; it will not automatically
-parallelize arbitrary programs. Greedy mode supports a bounded preloaded FIR
-batch. Mixed operation types, general enqueueing, and dependencies remain planned.
-
-## Edit
-
-- `docs/index.html`: homepage, report links, and schedule.
-- `docs/proposal.html`: HTML version of the proposal.
-- `docs/proposal.pdf`: committed proposal PDF.
-- `docs/proposal.tex`: LaTeX source for the PDF.
-
-The HTML proposal and homepage schedule reflect the committed PDF and its LaTeX source. Keep all versions in sync when revising the proposal. Add later team-written reports to `docs/` and link them from the homepage.
-
-Local preview: `python3 -m http.server 8000 --directory docs`.
-
-## Hosting and submission
-
-GitHub repository Settings → Pages → Deploy from a branch → `main` → `/docs` → Save.
-
-Submit the full proposal PDF to Gradescope as a group. Publishing the website does not submit the proposal. See the [course handout](https://www.cs.cmu.edu/~418/projects/project-proposal.pdf) for requirements.
+# PSoC 6 dual-core firmware (APP_MODE = sequential | dispatch | greedy | runtime)
+make build -j4 APP_MODE=runtime BENCH_OPT=-O2
+```
