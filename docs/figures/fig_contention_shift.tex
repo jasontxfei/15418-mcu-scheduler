@@ -12,7 +12,7 @@
   \node[anchor=west, font=\scriptsize] at (6.47, 8.305) {AOT solo tail / +5th M0+ job};
   \draw[red!70!black, dashed, line width=0.8pt] (11.323, 0.85) -- (11.323, 7.22);
   \node[anchor=west, font=\tiny, text=red!75!black] at (11.423, 6.95) {\textbf{Solo M4: 1583\,$\mu$s}};
-  \node[anchor=west, font=\footnotesize] at (-1.95, 7.68) {\textbf{A. What On-Board \texttt{static} Predicts (Ignores Contention $\rightarrow$ Splits 28 M4 / 4 M0+)}};
+  \node[anchor=west, font=\footnotesize] at (-1.95, 7.68) {\textbf{A. On-Board \texttt{static} Prediction (Ignores Contention, 28 M4 / 4 M0+)}};
   \draw[black!12] (0.000, 5.78) -- (0.000, 7.20);
   \draw[black!12] (1.788, 5.78) -- (1.788, 7.20);
   \draw[black!12] (3.576, 5.78) -- (3.576, 7.20);
@@ -28,7 +28,7 @@
   \node[font=\tiny] at (3.588, 6.315) {Wake (8) + 4 jobs = 995\,$\mu$s};
   \draw[black!45, dashed, fill=black!4] (7.119, 6.14) rectangle (8.597, 6.49);
   \node[anchor=west, align=left, font=\tiny, text=slate] at (8.657, 6.315) {Gap 207\,$\mu$s ($<$ 247\,$\mu$s)\\stops at 4 M0+ jobs};
-  \node[anchor=west, font=\footnotesize] at (-1.95, 5.25) {\textbf{B. What Actually Happens on Silicon (\texttt{static}, 28 M4 / 4 M0+ Traced)}};
+  \node[anchor=west, font=\footnotesize] at (-1.95, 5.25) {\textbf{B. Measured Execution on Silicon (\texttt{static}, 28 M4 / 4 M0+ Traced)}};
   \draw[black!12] (0.000, 3.48) -- (0.000, 4.92);
   \draw[black!12] (1.788, 3.48) -- (1.788, 4.92);
   \draw[black!12] (3.576, 3.48) -- (3.576, 4.92);
@@ -121,7 +121,7 @@
   \node[font=\tiny, text=white] at (8.243, 1.645) {\textbf{+5th job}};
   \draw[cAot!80, dashed, fill=blue!6] (9.148, 1.47) rectangle (10.505, 1.82);
   \node[anchor=north, font=\tiny, text=cAot] at (9.826, 1.42) {190\,$\mu$s idle (-60\%)};
-  \node[anchor=west, font=\tiny, text=slate] at (11.92, 1.65) {0\,$\mu$s plan, 97\% of ceiling};
+  \node[anchor=west, font=\tiny, text=slate] at (11.92, 1.65) {0\,$\mu$s plan, 97\% of estimate};
   \node[anchor=north, font=\tiny] at (0.000, 0.80) {0\,$\mu$s};
   \node[anchor=north, font=\tiny] at (1.788, 0.80) {250\,$\mu$s};
   \node[anchor=north, font=\tiny] at (3.576, 0.80) {500\,$\mu$s};
@@ -129,5 +129,5 @@
   \node[anchor=north, font=\tiny] at (7.152, 0.80) {1000\,$\mu$s};
   \node[anchor=north, font=\tiny] at (8.939, 0.80) {1250\,$\mu$s};
   \node[anchor=north, font=\tiny] at (10.727, 0.80) {1500\,$\mu$s};
-  \node[anchor=north, font=\scriptsize] at (5.90, 0.42) {Elapsed Time from Batch Start ($\mu$s)};
+  \node[anchor=north, font=\scriptsize] at (5.90, 0.42) {Elapsed Time, Excluding Initial Setup ($\mu$s)};
 \end{tikzpicture}
